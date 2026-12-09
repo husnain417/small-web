@@ -1,3 +1,5 @@
+import { literalRegExp } from './literal.js';
+
 /** A piece of a snippet. The front end highlights the ones with `match`. */
 export interface SnippetSegment {
   text: string;
@@ -7,6 +9,8 @@ export interface SnippetSegment {
 export const SNIPPET_LENGTH = 160;
 /** How much of the snippet comes before the first match. */
 const LEAD = 50;
+export const LITERAL_SNIPPET_LENGTH = 120;
+const LITERAL_LEAD = 40;
 /**
  * A word as the text index sees it: letters, digits and underscores, with
  * apostrophes inside it kept (`o'clock`, `snake_case_name`, `__dunder__`).
@@ -68,27 +72,35 @@ function matchesTerm(word: string, term: string): boolean {
   return shared >= Math.max(3, term.length - 3) && word.length - shared <= 3;
 }
 
-/**
- * About `SNIPPET_LENGTH` characters of `text` around the first word that
- * matches a term, cut at word boundaries, with every matching word in it
- * marked. With no match in `text` it is the start of the text, unmarked.
- */
-export function buildSnippet(text: string, terms: string[]): SnippetSegment[] {
-  const wanted = terms.map(fold).filter((term) => !STOP_WORDS.has(term));
-  const hits = [...text.matchAll(WORD)]
-    .filter((word) => wanted.some((term) => matchesTerm(fold(word[0]), term)))
-    .map((word) => ({ start: word.index, end: word.index + word[0].length }));
+interface Hit {
+  start: number;
+  end: number;
+}
 
-  let start = Math.max(0, (hits[0]?.start ?? 0) - LEAD);
-  let end = Math.min(text.length, start + SNIPPET_LENGTH);
+/**
+ * About `length` characters of `text` starting up to `lead` before `anchor`
+ * (or at the start of the text without one), cut at word boundaries, with
+ * the `hits` inside it marked and `…` where text was cut.
+ */
+function cutSnippet(
+  text: string,
+  hits: Hit[],
+  anchor: Hit | undefined,
+  length: number,
+  lead: number,
+): SnippetSegment[] {
+  let start = Math.max(0, (anchor?.start ?? 0) - lead);
+  let end = Math.min(text.length, start + length);
   // Do not cut a word in half at either edge,
-  // unless that would lose the first match (a very long unbroken word).
+  // unless that would lose the anchor (a very long unbroken word).
   if (start > 0) {
-    start = Math.min(text.indexOf(' ', start) + 1, hits[0]?.start ?? 0);
+    const space = text.indexOf(' ', start);
+    // No space at all after here (text in a script without spaces): stay.
+    if (space !== -1) start = Math.min(space + 1, anchor?.start ?? 0);
   }
   if (end < text.length) {
     const space = text.lastIndexOf(' ', end);
-    if (space >= (hits[0]?.end ?? start + 1)) end = space;
+    if (space >= (anchor?.end ?? start + 1)) end = space;
   }
 
   const segments: SnippetSegment[] = [];
@@ -115,4 +127,47 @@ export function buildSnippet(text: string, terms: string[]): SnippetSegment[] {
     last.text = `${last.text}…`;
   }
   return segments;
+}
+
+/**
+ * About `SNIPPET_LENGTH` characters of `text` around the first word that
+ * matches a term, cut at word boundaries, with every matching word in it
+ * marked. With no match in `text` it is the start of the text, unmarked.
+ */
+export function buildSnippet(text: string, terms: string[]): SnippetSegment[] {
+  const wanted = terms.map(fold).filter((term) => !STOP_WORDS.has(term));
+  const hits = [...text.matchAll(WORD)]
+    .filter((word) => wanted.some((term) => matchesTerm(fold(word[0]), term)))
+    .map((word) => ({ start: word.index, end: word.index + word[0].length }));
+  return cutSnippet(text, hits, hits[0], SNIPPET_LENGTH, LEAD);
+}
+
+/**
+ * For suggestions: about `LITERAL_SNIPPET_LENGTH` characters of `text` with
+ * every occurrence of `literal` in it marked. An occurrence is the exact
+ * characters, in any case: no words, no stems. The window is around the first
+ * occurrence, or is the start of the text when `fromStart` is set or there is
+ * no occurrence.
+ */
+export function buildLiteralSnippet(
+  text: string,
+  literal: string,
+  fromStart = false,
+): SnippetSegment[] {
+  const hits = [...text.matchAll(literalRegExp(literal, 'g'))].map((found) => ({
+    start: found.index,
+    end: found.index + found[0].length,
+  }));
+  // A long literal gets less text before it, so that it fits in the window.
+  const lead = Math.max(
+    0,
+    Math.min(LITERAL_LEAD, LITERAL_SNIPPET_LENGTH - literal.length),
+  );
+  return cutSnippet(
+    text,
+    hits,
+    fromStart ? undefined : hits[0],
+    LITERAL_SNIPPET_LENGTH,
+    lead,
+  );
 }

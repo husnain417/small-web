@@ -8,7 +8,7 @@ import {
   normalizeAddress,
 } from '../common/address.js';
 import { objectIdSchema } from '../common/object-id.js';
-import { querySchema } from '../common/query.js';
+import { limitSchema, querySchema } from '../common/query.js';
 import { PeopleService } from '../people/people.service.js';
 import { SitesService } from '../sites/sites.service.js';
 import {
@@ -50,13 +50,7 @@ export type RecordVisitInput = z.infer<typeof recordVisitSchema>;
 export const listVisitsSchema = querySchema({
   personId: objectIdSchema,
   cursor: z.string().min(1).max(200).optional(),
-  // Plain digits only: not `1e1`, `0x10`, `+5` or ` 5 `.
-  limit: z
-    .string()
-    .regex(/^[0-9]+$/, 'must be a whole number in plain digits')
-    .transform(Number)
-    .pipe(z.number().min(1).max(MAX_PAGE_SIZE))
-    .default(DEFAULT_PAGE_SIZE),
+  limit: limitSchema(MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE),
 });
 export type ListVisitsInput = z.infer<typeof listVisitsSchema>;
 

@@ -145,6 +145,56 @@ GET /search?q=tide
 }
 ```
 
+## GET /suggest?q=&limit=
+
+Suggestions while typing: sites that have `q`, exactly as typed, anywhere in their title, address or text. Unlike `/search` it finds parts of words (`ti` finds Tidepool Notes and a page that says "notification") and does not stem.
+
+- `q`: trimmed, then 100 characters at most. Missing or blank gives 200 with no results and `total: 0`. Every character is plain text: `.*`, `(`, `\` and the rest have no special meaning. Case is ignored.
+- `limit`: 1 to 10 in plain digits (`5`, not `1e1` or `+5`), 6 when left out.
+- 200: `{ query, results, total }`. `query` is `q` trimmed. Each result is `{ address, title, author: { id, name }, matchedIn, snippet }`.
+- Order, best first: the title starts with `q`; a word in the title starts with it; the address starts with it; the title contains it; the address contains it; only the text contains it. Equal ones are ordered by title, then address. A word starts after anything that is not a letter or a digit.
+- `matchedIn` is `title`, `address` or `text`: the field of the first of those six that fits.
+- `snippet` is about 120 characters of the page text as a list of `{ text, match }` segments, like `/search`: plain text, shown in order, with `match: true` on every occurrence of `q` in it. For `matchedIn: "text"` it is the text around the first occurrence. Otherwise it is the start of the text, where there may be nothing to mark. A page without text has an empty list.
+- `total` is the number of sites that match, which can be more than `limit`. It is always the true count.
+- At most 50 sites that match in the title or address are ranked (the first 50 by title, then address). With more than 50 of those, a better match further down that list can be missing from `results`; `total` still counts them all.
+- 400 `validation_failed` when `q` is too long or given twice, `limit` is out of range or not plain digits, or there is any other parameter.
+
+```
+GET /suggest?q=tide&limit=2
+200
+{
+  "query": "tide",
+  "results": [
+    {
+      "address": "tidepool.zz",
+      "title": "Tidepool Notes",
+      "author": { "id": "5eed00010000000000000001", "name": "mara" },
+      "matchedIn": "title",
+      "snippet": [
+        { "text": "Tide", "match": true },
+        { "text": "pool Notes Twice a day the sea walks out and leaves its furniture behind. On the rocks below the cliff path there…", "match": false }
+      ]
+    },
+    {
+      "address": "saltmarsh.zz",
+      "title": "A Year in the Salt Marsh",
+      "author": { "id": "5eed00010000000000000001", "name": "mara" },
+      "matchedIn": "text",
+      "snippet": [
+        { "text": "…boots and you need to know when the ", "match": false },
+        { "text": "tide", "match": true },
+        { "text": " turns, because the creeks fill from behind you. Spring. Redshank start…", "match": false }
+      ]
+    }
+  ],
+  "total": 5
+}
+
+GET /suggest?q=ti&foo=1
+400
+{ "statusCode": 400, "code": "validation_failed", "message": "The request is not valid.", "details": ["Unrecognized key: \"foo\""] }
+```
+
 ## POST /visits
 
 Record that a person arrived at an address. The server sets `at`.

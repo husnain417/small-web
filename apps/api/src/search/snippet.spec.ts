@@ -1,4 +1,10 @@
-import { buildSnippet, queryTerms, SNIPPET_LENGTH } from './snippet.js';
+import {
+  buildLiteralSnippet,
+  buildSnippet,
+  LITERAL_SNIPPET_LENGTH,
+  queryTerms,
+  SNIPPET_LENGTH,
+} from './snippet.js';
 
 const joined = (segments: { text: string }[]) =>
   segments.map((segment) => segment.text).join('');
@@ -158,5 +164,124 @@ describe('buildSnippet', () => {
   it('marks an accented word for a query without the accent, and back', () => {
     expect(marked(buildSnippet('At the café.', ['cafe']))).toEqual(['café']);
     expect(marked(buildSnippet('At the cafe.', ['café']))).toEqual(['cafe']);
+  });
+});
+
+describe('buildLiteralSnippet', () => {
+  const filler = (words: number) => Array(words).fill('lorem').join(' ');
+  /** The snippet without its ellipses must be a piece of the text. */
+  const expectPieceOf = (text: string, snippet: { text: string }[]) => {
+    const whole = joined(snippet);
+    expect(whole.length).toBeLessThanOrEqual(LITERAL_SNIPPET_LENGTH + 2);
+    expect(text).toContain(whole.replace(/^…/, '').replace(/…$/, ''));
+  };
+
+  it('marks the exact characters, inside words too, in any case', () => {
+    expect(buildLiteralSnippet('Tidepool notification, TIDE.', 'ti')).toEqual([
+      { text: 'Ti', match: true },
+      { text: 'depool no', match: false },
+      { text: 'ti', match: true },
+      { text: 'fica', match: false },
+      { text: 'ti', match: true },
+      { text: 'on, ', match: false },
+      { text: 'TI', match: true },
+      { text: 'DE.', match: false },
+    ]);
+  });
+
+  it('does not stem or match other forms of a word', () => {
+    const text = 'She walks, he walked, they are walking.';
+    expect(marked(buildLiteralSnippet(text, 'walking'))).toEqual(['walking']);
+    expect(marked(buildLiteralSnippet('We ran.', 'run'))).toEqual([]);
+  });
+
+  it('marks common words and punctuation like any other text', () => {
+    expect(marked(buildLiteralSnippet('The end of the day.', 'the'))).toEqual([
+      'The',
+      'the',
+    ]);
+    expect(marked(buildLiteralSnippet('a.zz and b.zz', '.zz'))).toEqual([
+      '.zz',
+      '.zz',
+    ]);
+    expect(marked(buildLiteralSnippet('low tide now', 'w t'))).toEqual(['w t']);
+  });
+
+  it.each(['.*', '(', '[', '\\', '^$', '|', '?', '+'])(
+    'treats %j as plain characters',
+    (literal) => {
+      const text = `before ${literal} after`;
+      expect(marked(buildLiteralSnippet(text, literal))).toEqual([literal]);
+      expect(marked(buildLiteralSnippet('before after', literal))).toEqual([]);
+    },
+  );
+
+  it('puts the window around the first occurrence, deep in a long text', () => {
+    const text = `${filler(60)} anemone, then ANEMONES ${filler(60)} anemone`;
+    const snippet = buildLiteralSnippet(text, 'nemon');
+
+    expect(marked(snippet)).toEqual(['nemon', 'NEMON']);
+    const whole = joined(snippet);
+    expect(whole.startsWith('…lorem ')).toBe(true);
+    expect(whole.endsWith(' lorem…')).toBe(true);
+    expect(whole.length).toBeGreaterThan(LITERAL_SNIPPET_LENGTH - 20);
+    expect(whole.indexOf('nemon')).toBeGreaterThan(20);
+    expectPieceOf(text, snippet);
+  });
+
+  it('shows the start of the text when asked, marking what is in it', () => {
+    const text = `A tide table. ${filler(60)} tide`;
+    const snippet = buildLiteralSnippet(text, 'tide', true);
+
+    expect(marked(snippet)).toEqual(['tide']);
+    expect(joined(snippet).startsWith('A tide table. lorem')).toBe(true);
+    expect(joined(snippet).endsWith('lorem…')).toBe(true);
+    expectPieceOf(text, snippet);
+
+    const far = `${filler(60)} tide`;
+    const unmarked = buildLiteralSnippet(far, 'tide', true);
+    expect(marked(unmarked)).toEqual([]);
+    expect(joined(unmarked).startsWith('lorem lorem')).toBe(true);
+    expectPieceOf(far, unmarked);
+  });
+
+  it('returns the start of the text, unmarked, when nothing matches', () => {
+    const text = filler(80);
+    const snippet = buildLiteralSnippet(text, 'anemone');
+    expect(snippet).toHaveLength(1);
+    expect(snippet[0].match).toBe(false);
+    expectPieceOf(text, snippet);
+  });
+
+  it('returns no segments for an empty text', () => {
+    expect(buildLiteralSnippet('', 'tide')).toEqual([]);
+    expect(buildLiteralSnippet('', 'tide', true)).toEqual([]);
+  });
+
+  it('keeps a literal as long as 100 characters whole in the window', () => {
+    const literal = 'long words '.repeat(10).slice(0, 100);
+    const text = `${filler(60)} ${literal} ${filler(60)}`;
+    const snippet = buildLiteralSnippet(text, literal);
+    expect(marked(snippet)).toEqual([literal]);
+    expectPieceOf(text, snippet);
+  });
+
+  it('stays short in a text without any spaces', () => {
+    const text = `${'海'.repeat(300)}潮${'海'.repeat(300)}`;
+    const snippet = buildLiteralSnippet(text, '潮');
+    expect(marked(snippet)).toEqual(['潮']);
+    expect(joined(snippet).startsWith('…')).toBe(true);
+    expect(joined(snippet).endsWith('…')).toBe(true);
+    expectPieceOf(text, snippet);
+  });
+
+  it('does not put an ellipsis inside a marked segment', () => {
+    const text = `tide${'x'.repeat(200)}tide${'y'.repeat(200)}tide`;
+    const snippet = buildLiteralSnippet(`${'x'.repeat(200)}tide`, 'tide');
+    expect(snippet).toEqual([
+      { text: `…${'x'.repeat(40)}`, match: false },
+      { text: 'tide', match: true },
+    ]);
+    expect(buildLiteralSnippet(text, 'tide', true).at(-1)?.match).toBe(false);
   });
 });
