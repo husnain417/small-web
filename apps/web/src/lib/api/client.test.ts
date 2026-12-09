@@ -144,10 +144,10 @@ describe("the API client", () => {
     expect(second.mock.calls[0][0]).toBe("http://localhost:3001/visits/v1?personId=1");
   });
 
-  it("clears a person's history, or one day of it, and says how many went", async () => {
+  it("clears a person's history, or only from a moment on, and says how many went", async () => {
     const fetchMock = mockFetch(reply(200, { deleted: 12 }));
-    await expect(clearVisits("1", "2026-12-09")).resolves.toEqual({ deleted: 12 });
-    expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:3001/visits?personId=1&day=2026-12-09");
+    await expect(clearVisits("1", new Date("2026-12-09T21:00:00.000Z"))).resolves.toEqual({ deleted: 12 });
+    expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:3001/visits?personId=1&since=2026-12-09T21%3A00%3A00.000Z");
   });
 
   it("a route the server does not have yet is an ordinary failure with a plain sentence", async () => {

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Icon } from "@/components/frame/Icon";
-import { quietButton, quietDanger } from "@/components/frame/styles";
+import { actionButton, clearButton } from "@/components/frame/styles";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { deleteSite, failureSentence, type SiteSummary } from "@/lib/api";
 import { noteContentChanged } from "@/lib/content-stamp";
@@ -59,13 +59,13 @@ export function PageActions({ site, place }: { site: Pick<SiteSummary, "address"
   }
 
   return (
-    <span className={place === "panel" ? "mt-3 flex gap-2" : "ml-1 flex items-center gap-1.5"}>
-      <Link href={editPath(address)} prefetch={false} className={quietButton}>
-        <Icon name="publish" size={12} />
+    <span className={place === "panel" ? "mt-3 flex gap-2" : "ml-2 flex items-center gap-2"}>
+      <Link href={editPath(address)} prefetch={false} className={actionButton}>
+        <Icon name="publish" size={13} />
         Edit page
       </Link>
-      <button type="button" onClick={() => setAsking(true)} className={`${quietButton} ${quietDanger}`}>
-        <Icon name="trash" size={12} />
+      <button type="button" onClick={() => setAsking(true)} className={clearButton}>
+        <Icon name="trash" size={13} />
         Delete page
       </button>
       <ConfirmDialog

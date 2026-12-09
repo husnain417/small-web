@@ -220,7 +220,9 @@ export function deleteVisit(id: string, personId: string, keepalive?: boolean): 
   return apiRequest<void>(`/visits/${encodeURIComponent(id)}${query({ personId })}`, { method: "DELETE", keepalive });
 }
 
-/** Removes all of a person's history, or one UTC day of it (`day` as YYYY-MM-DD). Says how many visits went. */
-export function clearVisits(personId: string, day?: string): Promise<{ deleted: number }> {
-  return apiRequest<{ deleted: number }>(`/visits${query({ personId, day })}`, { method: "DELETE" });
+/** Removes a person's history: all of it, or only the visits made at `since` or later. Says how many visits went. */
+export function clearVisits(personId: string, since?: Date): Promise<{ deleted: number }> {
+  return apiRequest<{ deleted: number }>(`/visits${query({ personId, since: since?.toISOString() })}`, {
+    method: "DELETE",
+  });
 }

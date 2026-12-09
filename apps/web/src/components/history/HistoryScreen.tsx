@@ -52,11 +52,22 @@ const COLUMNS = "grid grid-cols-[64px_minmax(0,1fr)_160px_270px_24px] items-cent
 
 /** How long a removed row takes to close up (the base duration of `globals.css`). */
 const COLLAPSE_MS = 180;
-/** How many deletes are in flight at once when a day is cleared. */
-const AT_ONCE = 6;
+/** How much history the clear dialog can take away, newest first. `ms` is how far back it reaches; `null` is everything. */
+const RANGES = [
+  { key: "hour", label: "The last hour", ms: 60 * 60 * 1000 },
+  { key: "day", label: "The last 24 hours", ms: 24 * 60 * 60 * 1000 },
+  { key: "week", label: "The last 7 days", ms: 7 * 24 * 60 * 60 * 1000 },
+  { key: "all", label: "All history", ms: null },
+] as const;
+type RangeKey = (typeof RANGES)[number]["key"];
 
-/** What the confirm dialog is asking about. */
-type Asking = { kind: "day"; title: string; ids: string[] } | { kind: "all" };
+/** Where the clear dialog is: choosing what to delete, then asked once more with `since` fixed (`null` is everything). */
+type Asking = { step: "choose" } | { step: "confirm"; since: Date | null; label: string };
+
+/** A moment as people say it: "9 December 2026, 22:17". */
+function moment(at: Date): string {
+  return at.toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
 
 function Row({ item, onRemove }: { item: HistoryItem; onRemove: (item: HistoryItem) => void }) {
   const go = useGo();
@@ -181,11 +192,9 @@ export function HistoryLoading() {
 function Day({
   group,
   onRemove,
-  onClear,
 }: {
   group: DayGroup;
   onRemove: (item: HistoryItem) => void;
-  onClear: (group: DayGroup) => void;
 }) {
   return (
     <section aria-labelledby={`day-${group.key}`}>
@@ -193,15 +202,6 @@ function Day({
         <h2 className="font-serif text-[17px] leading-8 font-semibold">{group.title}</h2>
         <span className="text-[13px] text-muted">{group.detail}</span>
         <span className="ml-auto text-[13px] text-muted tabular-nums">{countOf(group.items.length, "visit")}</span>
-        <button
-          type="button"
-          aria-label={`Clear day: ${group.title}`}
-          onClick={() => onClear(group)}
-          className={`${clearButton} ml-1 self-center`}
-        >
-          <Icon name="trash" size={12} />
-          Clear day
-        </button>
       </div>
       <ol>
         {group.items.map((item) => (
@@ -375,6 +375,7 @@ export function HistoryScreen() {
   /** False once the screen is left: a row that finishes closing then is deleted at once. */
   const alive = useRef(true);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [range, setRange] = useState<RangeKey>("hour");
   const [clearing, setClearing] = useState(false);
 
   const restore = useCallback((item: HistoryItem, whose: string) => {
@@ -444,52 +445,46 @@ export function HistoryScreen() {
     };
   }, [commit, toast, personId]);
 
-  /** Clear day: the visits listed under the day, one delete each, a few at a time. Rows that went are taken out. */
-  async function clearDay(whose: string, title: string, ids: string[]) {
-    const gone: string[] = [];
-    let problem: unknown;
-    for (let at = 0; at < ids.length; at += AT_ONCE) {
-      await Promise.all(
-        ids.slice(at, at + AT_ONCE).map((id) =>
-          deleteVisit(id, whose).then(
-            () => void gone.push(id),
-            (error: unknown) => {
-              if (error instanceof ApiError && error.code === "no_such_visit") gone.push(id);
-              else problem = error;
-            },
-          ),
-        ),
-      );
-    }
-    const went = new Set(gone);
-    setLoaded((was) => (was && was.personId === whose ? { ...was, items: was.items.filter((item) => !went.has(item.id)) } : was));
-    if (gone.length > 0) toast.show(`Cleared ${countOf(gone.length, "visit")} from ${title}`);
-    if (gone.length < ids.length) {
-      toast.error(`${countOf(ids.length - gone.length, "visit")} could not be removed. ${failureSentence(problem)}`);
-    }
-  }
-
-  /** Clear all history: one request, and the list is empty. */
-  async function clearAll(whose: string, name: string) {
+  /** Clear history: one request, for everything or for the visits made at `since` or later. */
+  async function clear(whose: string, name: string, since: Date | null) {
     try {
-      const { deleted } = await clearVisits(whose);
-      // Rows that were waiting for their toast went with the rest.
+      const { deleted } = await clearVisits(whose, since ?? undefined);
+      // Rows that were waiting for their toast: the ones in the range went with the rest.
       for (const [id, { toastId }] of [...pending.current]) {
         pending.current.delete(id);
         toast.dismiss(toastId);
       }
-      setLoaded((was) => (was && was.personId === whose ? { personId: whose, items: [], nextCursor: null } : was));
-      toast.show(`Cleared ${countOf(deleted, "visit")} from ${name}’s history`);
+      setLoaded((was) =>
+        was && was.personId === whose
+          ? since === null
+            ? { personId: whose, items: [], nextCursor: null }
+            : { ...was, items: was.items.filter((item) => new Date(item.at) < since) }
+          : was,
+      );
+      toast.show(
+        deleted === 0
+          ? `Nothing to clear: ${name} opened no page in that time`
+          : `Cleared ${countOf(deleted, "visit")} from ${name}’s history`,
+      );
     } catch (error) {
       toast.error(`History was not cleared. ${failureSentence(error)}`);
     }
   }
 
+  /** First box: the choice is fixed to a moment, and the second box asks about exactly that. */
+  function chooseRange() {
+    const chosen = RANGES.find((each) => each.key === range) ?? RANGES[0];
+    setAsking({
+      step: "confirm",
+      since: chosen.ms === null ? null : new Date(Date.now() - chosen.ms),
+      label: chosen.label,
+    });
+  }
+
   async function confirmClear() {
-    if (!asking || !person) return;
+    if (asking?.step !== "confirm" || !person) return;
     setClearing(true);
-    if (asking.kind === "day") await clearDay(person.id, asking.title, asking.ids);
-    else await clearAll(person.id, person.name);
+    await clear(person.id, person.name, asking.since);
     setClearing(false);
     setAsking(null);
   }
@@ -523,9 +518,9 @@ export function HistoryScreen() {
             {summary}
           </span>
           {mine !== null && mine.items.length > 0 && (
-            <button type="button" onClick={() => setAsking({ kind: "all" })} className={clearButton}>
+            <button type="button" onClick={() => setAsking({ step: "choose" })} className={clearButton}>
               <Icon name="trash" size={13} />
-              Clear all history
+              Clear history
             </button>
           )}
         </span>
@@ -650,7 +645,6 @@ export function HistoryScreen() {
                     key={group.key}
                     group={group}
                     onRemove={removeOne}
-                    onClear={(day) => setAsking({ kind: "day", title: day.title, ids: day.items.map((item) => item.id) })}
                   />
                 ))}
                 {shown.length === 0 && (
@@ -701,25 +695,47 @@ export function HistoryScreen() {
       </div>
 
       <ConfirmDialog
-        open={asking !== null}
-        title={
-          asking?.kind === "day" ? (
-            <>Clear {asking.title}?</>
-          ) : (
-            <>Clear all of {person?.name}&rsquo;s history?</>
-          )
-        }
-        confirmLabel={asking?.kind === "day" ? "Clear day" : "Clear all history"}
-        busyLabel="Clearing"
+        open={asking?.step === "choose"}
+        title={<>Clear {person?.name}&rsquo;s history</>}
+        confirmLabel="Delete"
+        onConfirm={chooseRange}
+        onCancel={() => setAsking(null)}
+      >
+        <span className="block">Choose how far back to delete. Nothing is removed until you confirm.</span>
+        <span role="radiogroup" aria-label="How much to delete" className="mt-3 block">
+          {RANGES.map((each) => (
+            <label
+              key={each.key}
+              className={`m-colors mt-1.5 flex h-10 cursor-pointer items-center gap-3 rounded-md border px-3 text-[14.5px] font-medium text-ink ${
+                range === each.key ? "border-accent bg-accent/10" : "border-field hover:border-dash hover:bg-row"
+              }`}
+            >
+              <input
+                type="radio"
+                name="clear-range"
+                value={each.key}
+                checked={range === each.key}
+                onChange={() => setRange(each.key)}
+                className="accent-accent"
+              />
+              {each.label}
+            </label>
+          ))}
+        </span>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={asking?.step === "confirm"}
+        title={asking?.step === "confirm" && asking.since === null ? <>Delete all history?</> : <>Delete this history?</>}
+        confirmLabel="Delete"
+        busyLabel="Deleting"
         busy={clearing}
         onConfirm={() => void confirmClear()}
         onCancel={() => setAsking(null)}
       >
-        {asking?.kind === "day"
-          ? `The ${countOf(asking.ids.length, "visit")} listed under ${asking.title} will be removed from ${person?.name}’s history.`
-          : mine?.nextCursor === null
-            ? `All ${countOf(mine.items.length, "visit")} will be removed from ${person?.name}’s history.`
-            : `Every visit will be removed from ${person?.name}’s history: the ${mine?.items.length ?? 0} listed here and all the older ones not loaded yet.`}{" "}
+        {asking?.step === "confirm" &&
+          (asking.since === null
+            ? `Every visit in ${person?.name}’s history will be deleted.`
+            : `Every visit ${person?.name} made from ${moment(asking.since)} until now will be deleted (${asking.label.toLowerCase()}). Older visits are kept.`)}{" "}
         The pages themselves are not touched. This cannot be undone.
       </ConfirmDialog>
     </div>

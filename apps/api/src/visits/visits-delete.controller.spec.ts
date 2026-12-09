@@ -185,4 +185,40 @@ describe('deleting visits', () => {
       expect(await app.visits.countDocuments({})).toBe(1);
     });
   });
+
+  describe('DELETE /visits?since=', () => {
+    it('deletes that instant and everything after it, and nothing before', async () => {
+      const before = await visit(maraId, '2026-03-14T13:59:59.999Z');
+      await visit(maraId, '2026-03-14T14:00:00.000Z');
+      await visit(maraId, '2026-03-14T18:00:00.000Z');
+      const other = await visit(wenId, '2026-03-14T18:00:00.000Z');
+      const response = await clear({
+        personId: maraId,
+        since: '2026-03-14T14:00:00.000Z',
+      }).expect(200);
+      expect(response.body).toEqual({ deleted: 2 });
+      expect(await idsOf(maraId)).toEqual([before]);
+      expect(await idsOf(wenId)).toEqual([other]);
+    });
+
+    it.each(['yesterday', '2026-03-14', '2026-03-14T14:00:00', '2026-02-30T00:00:00Z', '', '1'])(
+      'refuses since=%j',
+      async (since) => {
+        const kept = await visit(maraId, '2026-03-14T18:00:00.000Z');
+        const response = await clear({ personId: maraId, since }).expect(400);
+        expect(response.body.code).toBe('validation_failed');
+        expect(await idsOf(maraId)).toEqual([kept]);
+      },
+    );
+
+    it('refuses day and since together', async () => {
+      const kept = await visit(maraId, '2026-03-14T18:00:00.000Z');
+      await clear({
+        personId: maraId,
+        day: '2026-03-14',
+        since: '2026-03-14T00:00:00.000Z',
+      }).expect(400);
+      expect(await idsOf(maraId)).toEqual([kept]);
+    });
+  });
 });

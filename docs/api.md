@@ -333,11 +333,12 @@ DELETE /visits/5eed0003000000000000000d?personId=5eed00010000000000000001
 { "statusCode": 404, "code": "no_such_visit", "message": "There is no such visit." }
 ```
 
-## DELETE /visits?personId=&day=
+## DELETE /visits?personId=&day=&since=
 
 Clear one person's history, all of it or one day of it. Nobody else's visits are touched.
 
 - `personId`: required. There is no way to clear everyone's history.
+- `since`: optional, a full UTC timestamp such as `2026-03-14T14:00:00.000Z`. Visits at that instant or later are deleted; this is how "the last hour" and "the last 24 hours" are cleared. Not together with `day` (400).
 - `day`: optional, `YYYY-MM-DD` exactly, a real calendar date. Only visits whose `at` is on that day in UTC are deleted, from `00:00:00.000` to `23:59:59.999`.
 - 200: `{ deleted }`, the number of visits deleted. Zero is not an error.
 - 400 `validation_failed` (no `personId` or a malformed one, a `day` such as `2026-02-30`, `2026-3-4` or `today`, any other parameter) or `no_such_person`, as on `GET /visits`.

@@ -73,10 +73,31 @@ const daySchema = z
   )
   .transform(({ start }) => start);
 
+/** An instant as a full ISO timestamp in UTC, such as `2026-03-14T14:00:00.000Z`. */
+const sinceSchema = z
+  .string()
+  .regex(
+    /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,3})?Z$/,
+    'must be a UTC timestamp such as 2026-03-14T14:00:00.000Z',
+  )
+  .transform((text) => ({ text, since: new Date(text) }))
+  .refine(
+    // A date such as 30 February rolls over to March: the day must come back as written.
+    ({ text, since }) =>
+      !Number.isNaN(since.getTime()) &&
+      since.toISOString().slice(0, 19) === text.slice(0, 19),
+    'must be a real point in time',
+  )
+  .transform(({ since }) => since);
+
 // `personId` is required: there is no way to clear everyone's history.
 export const clearVisitsSchema = querySchema({
   personId: objectIdSchema,
   day: daySchema.optional(),
+  since: sinceSchema.optional(),
+}).refine((input) => !(input.day && input.since), {
+  message: 'give day or since, not both',
+  path: ['since'],
 });
 export type ClearVisitsInput = z.infer<typeof clearVisitsSchema>;
 
@@ -192,7 +213,7 @@ export class VisitsService {
     }
   }
 
-  /** Clears this person's history, or only one UTC day of it. */
+  /** Clears this person's history: all of it, one UTC day, or everything from `since` on. */
   async clear(input: ClearVisitsInput): Promise<{ deleted: number }> {
     const person = await this.people.require(input.personId);
     const { deletedCount } = await this.visits.deleteMany({
@@ -204,7 +225,9 @@ export class VisitsService {
               $lt: new Date(input.day.getTime() + DAY_MS),
             },
           }
-        : {}),
+        : input.since
+          ? { at: { $gte: input.since } }
+          : {}),
     });
     return { deleted: deletedCount };
   }
