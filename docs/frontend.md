@@ -173,7 +173,7 @@ One `ToastProvider` in the root layout draws them at the bottom right, three at 
 </ConfirmDialog>
 ```
 
-`components/ui/ConfirmDialog.tsx`. Render it always and switch `open`: it calls `showModal()` and `close()` on a native `<dialog>`, so focus is trapped and returned by the browser and Escape cancels. While `busy`, Escape and both buttons do nothing. Used by Delete page, Clear day and Clear all history.
+`components/ui/ConfirmDialog.tsx`. Render it always and switch `open`: it calls `showModal()` and `close()` on a native `<dialog>`, so focus is trapped and returned by the browser and Escape cancels. While `busy`, Escape and both buttons do nothing. Used by Delete page and by Clear history, which opens it twice: once to choose how far back to delete, once to confirm.
 
 ### Motion
 
@@ -183,7 +183,7 @@ Use the classes in `globals.css`, not durations of your own: `m-colors` (hover a
 
 - **Home** (`/`). The server fetches `GET /sites` once. The field is the `Omnibox` in its home size; while its list is open the three lists under it are hidden. "Pick up where you left off" is fetched in the browser for whoever is browsing (`GET /visits?limit=4`) and again when the person changes.
 - **Search** (`/search?q=`). The page passes the trimmed `q`; `SearchScreen` fetches `GET /search` and `GET /sites` in the browser and keeps both with the history entry (`useEntryData` name `search-results`). A return to the entry draws from what was kept.
-- **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`); on a return it is drawn from there, then the newest page is fetched and merged in (`withLatest`). Remove on a row holds its `DELETE /visits/:id` back until the toast with Undo ends (sent at once on leaving); Clear day deletes the listed rows of the day by id; Clear all history is `DELETE /visits?personId=`.
+- **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`); on a return it is drawn from there, then the newest page is fetched and merged in (`withLatest`). Remove on a row holds its `DELETE /visits/:id` back until the toast with Undo ends (sent at once on leaving); Clear history is the one clear button: a first dialog offers the last hour, the last 24 hours, the last 7 days or all history, a second names the exact range and asks again, and only then `DELETE /visits?personId=` is sent, with `since` for a time range.
 - **Publish** (`/publish`, `?address=` prefills). The preview is `SandboxedPage`, the same component as the page view. API errors are mapped to fields in `publish-model.ts`.
 - **Edit** (`/publish?edit=<address>`). `EditPage` fetches `GET /sites/:address` in the browser (loading, failed, gone, not the author) and renders `PublishForm` with `editing`: address and author locked, "Save changes" sends `PUT /sites/:address` as whoever is browsing, then `go()` to the page.
 - **A page** (`/b/<address>`). `PageActions` offers Edit page and Delete page to the author. Delete sends `DELETE /sites/:address`, then `router.refresh()` draws Nowhere in place.
