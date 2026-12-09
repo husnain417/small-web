@@ -1,10 +1,20 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { clickFrameLink, expectPageShown, openHome, searchFor, typeAddress, toolbarLink } from "./helpers";
+import {
+  clickFrameLink,
+  expectPageShown,
+  homeField,
+  openHome,
+  searchFor,
+  suggestionList,
+  toolbarField,
+  toolbarLink,
+  typeAddress,
+} from "./helpers";
 
 /**
  * Not a test of behaviour: draws the seven screens of the design for a side by
- * side comparison, with Nowhere in both its states. Skipped unless SHOTS_DIR
+ * side comparison, with Nowhere in both its states and the one field in use in both its sizes. Skipped unless SHOTS_DIR
  * names a folder to write them to.
  */
 const dir = process.env.SHOTS_DIR;
@@ -18,17 +28,29 @@ test.describe("screens for comparison with the design", () => {
     await expect(page.getByText("Browse as someone else")).toBeVisible();
     await page.screenshot({ path: shot("B-Home") });
 
-    await page.getByRole("combobox").fill("tide");
-    // The rows Search sends, each with its line of text.
-    await expect(page.getByRole("option").first().locator("p mark").first()).toBeVisible();
+    await homeField(page).fill("tide");
+    // The pages that contain the letters, each with its line of text.
+    await expect(page.getByRole("option").first().locator("p")).toBeVisible();
     await page.screenshot({ path: shot("B-HomeTyping") });
-    await page.getByRole("combobox").fill("");
+    await homeField(page).fill("ti");
+    await expect(suggestionList(page)).toContainText("pages contain these letters");
+    await expect(page.getByRole("option", { selected: true }).locator("p")).toBeVisible();
+    await page.screenshot({ path: shot("Omnibox-home-typing") });
+    await homeField(page).fill("");
 
     await typeAddress(page, "saltmarsh.zz");
     await expectPageShown(page, "saltmarsh.zz");
     await clickFrameLink(page, "tidepool.zz");
     await expectPageShown(page, "tidepool.zz");
     await page.screenshot({ path: shot("B-Page") });
+
+    // The toolbar's field in use over an author's page.
+    await toolbarField(page).fill("ti");
+    await expect(suggestionList(page)).toContainText("pages contain these letters");
+    await expect(page.getByRole("option", { selected: true }).locator("p")).toBeVisible();
+    await page.screenshot({ path: shot("Omnibox-toolbar-typing") });
+    await toolbarField(page).press("Escape");
+    await toolbarField(page).press("Escape");
 
     // Nowhere with pages that use the word of the address, as in the design.
     await typeAddress(page, "tide.zz");

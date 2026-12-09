@@ -144,7 +144,7 @@ Each line is a decision made so far, or something knowingly left out.
 
 - A visit is recorded on arrival at an address (`/b/...`), whether or not anything is there. Home, Search, History and Publish are the browser's own pages and are never visits.
 - Code that opens an address calls `go(address, { via, query })`. It notes the intent in memory and pushes the route. The store attaches the waiting intent to the very next push; the screen that then mounts records the visit.
-- `link`: a click inside a page, with `from` set to the address the person was on. `typed`: the address bar, a direct load or deep link of `/b/...`, and any push that no code announced. `search`: a search result, with `query`. `history`: a history row. `back_forward`: the Navigation API said `navigationType === "traverse"` (or the document was loaded by a history traversal), with `from` set to the address left, when it was an address.
+- `link`: a click inside a page, with `from` set to the address the person was on. `typed`: the browser's field (an address typed, or a page picked from its list), a direct load or deep link of `/b/...`, and any push that no code announced. `search`: a search result, with `query`. `history`: a history row. `back_forward`: the Navigation API said `navigationType === "traverse"` (or the document was loaded by a history traversal), with `from` set to the address left, when it was an address.
 - `from` is sent only for `link` and `back_forward`, `query` only for `search`, and neither key is sent when there is nothing to say, because the API refuses `null`.
 - A reload records nothing: the document load type is `reload`.
 - No double recording: every push, traversal and document load gets a sequence number (a replace does not), and the store handles each number once. React running effects twice, re-renders, and Next.js rewriting the entry do not record again. Checked in a real browser in development mode, where effects do run twice.
@@ -207,21 +207,34 @@ Each line is a decision made so far, or something knowingly left out.
 - Without the Navigation API there is no trail list, no drop detection, and an address visited twice in a row is recorded once.
 - Scroll is restored for the page view only. The browser's own pages restore what they need through `useEntryData` in part 2.
 
-### Home and its field
+### The one field
 
-- Home fetches `GET /sites` once on the server. The address row, the search row and the title or address matches are worked out in the browser from that list, at once.
-- The page rows come from Search. While the person types, the field asks `GET /search?q=` once the typing has paused for 200 ms. A request for text that has since changed is cancelled and its answer is ignored, and nothing is asked for an empty field. The best three results are shown as two line rows (title, address and author, then the snippet with the word marked) under "N of M that use the word", N shown of M returned.
-- Until the first answer arrives, and whenever Search finds nothing or cannot be reached, the page rows are up to three pages whose title or address contains the text, labelled as such. A failed request is not announced: no toast per keystroke.
-- The list stays still while a request is on its way: the rows of the last answer stay until the next answer replaces them, and the highlighted row is followed by what it is, not by its position, so it does not jump when rows arrive around it.
-- The rows, in order: "Go to the address ..." when the text looks like an address (it has a dot and no spaces), up to three page rows, and always last "Search every page for ...".
-- The address row is offered only for text that looks like an address. The design shows "Go to the address tide.zz" for the plain word "tide"; this build does not, on purpose: the browser must not guess a top level name. `.zz` is one invented ending among any number, and a row that adds it would send people to an address they never typed.
-- The highlighted row before any arrow key is the address row when the text looks like an address, otherwise the search row. So Enter on words searches and Enter on an address goes there.
-- "a page lives there" compares the typed text, lowercased, with the list of addresses. The web app does not normalise addresses, so `HTTP://Tidepool.zz/` says "nothing lives there yet" and still opens the page.
-- Page rows show title, address and author; the typed letters are marked in the title. A row from Search also shows its snippet, on one line, through the same `Snippet` component as the results page. The author's name comes from the list of sites, because a search result has none; a page published after Home was loaded is listed without one.
-- A page row's text starts on the same left edge as the text of the address and search rows.
-- It is a combobox (`role="combobox"` on the field, `listbox` and `option` on the list, `aria-activedescendant`). Arrow keys wrap, Enter chooses, Escape closes and keeps the text, a click chooses.
+- One field, not two. The toolbar had an address field and a separate "Search all pages" field, and Home had a third field that did both. Now there is one component, `Omnibox`, in the toolbar and (large) on Home, for both going somewhere and searching.
+- This is a judgement call against the letter of the brief, which says an address "is the only thing typed into the address bar". We chose one field because that is how every browser people use behaves, and the owner asked for it after using the app. What keeps it honest:
+  - The rule for telling an address from words is explicit and small: the text is an address when it has a dot and no whitespace (`looksLikeAddress`). Nothing else is consulted.
+  - An address is never guessed. Plain words get no "Go to the address" row and no ending is added for them.
+  - How the person arrived is still recorded exactly: opening an address from the field is `typed`, a result opened on the Search screen is `search` with the words.
+- At rest the field shows the normalised address on a page or Nowhere, under a small ADDRESS label; the words on Search, without the label; nothing on Home, History and Publish. The label and the monospace face mean "this is the address of what is on screen" and nothing else, so they go as soon as the person types. Focus selects everything.
+- The rows, in order: "Go to the address ..." when the text looks like an address, with "a page lives there" or "nothing lives there yet"; the pages that contain the typed letters, under "N of M pages contain these letters" (N listed, M the server's `total`); and always last "Search every page for ...".
+- The pages come from `GET /suggest?q=&limit=6`, asked 120 ms after the last keystroke. A request for text that has since changed is aborted and an answer that still arrives for it is dropped. Nothing is asked for an empty field. A failed request is not announced, no toast per keystroke: the address row and the search row are what is left.
+- Suggestions and Search can disagree, on purpose. The list is a literal scan for the typed letters anywhere in a title, an address or a page's text (`/suggest`). Enter on the search row runs the ranked whole word search on the text index (`/search`). So the letters `ti` suggest several pages, and a search for `ti` finds none. The header says "contain these letters" and the Search screen says "word" to keep the two apart.
+- The default highlighted row, which is what Enter follows: the address row when the text looks like an address; otherwise the first page when there is one; otherwise the search row. So `ti` and Enter opens the best match, as in a search engine, and the search is one arrow key up (the list wraps) or a click away. The highlighted row carries the Return key and says what it will do ("to go there", "to open it", "to search").
+- The list does not flicker: the pages of the last answer stay until the next answer replaces them. While they are from an earlier text they are never the default row; the search row is. Otherwise a fast typist pressing Enter would open a page found for other letters. The cost is that the highlight moves from the search row to the first page when the answer arrives. A row the person moved to with the arrow keys or the pointer stays highlighted by what it is, not by its position.
+- That also means what Enter does on plain words depends on whether the answer has arrived: before it, Enter searches; after it, Enter opens the first page. The hint on the highlighted row always says which.
+- Enter with the list closed (after Escape) follows no row: an address is gone to, anything else is searched for. Enter on an empty field goes Home.
+- Escape has two stages: the first closes the list and keeps the text, the second puts back what the field showed and leaves it. Leaving the field any other way puts it back too, in both sizes, so the toolbar never shows as an address something that is not the address of the screen.
+- "a page lives there" compares the typed text, lowercased, with the addresses in the answer and, on Home, in the list of sites fetched with the page. No request is made for it. The web app does not normalise addresses, so `HTTP://Tidepool.zz/` says "nothing lives there yet" and still opens the page.
+- A page row marks the typed letters where the server says they were found (`matchedIn`): in the title, in the address, or only in the snippet. The snippet goes through the same `Snippet` component as the results page. Titles, addresses, snippets and the typed text are printed as text only.
+- Every way of opening an address from the field is recorded as `typed`: the address row, Enter on an address, and a page row. The person typed and picked it. This is the same rule as the other shortcuts the browser offers ("More by this author", a dropped stop, Home's lists), which are `typed` as well; only a result on the Search screen is `search`.
+- It is a combobox (`role="combobox"` on the field, `listbox` and `option` on the list, `aria-activedescendant`). Arrow keys wrap, Enter follows, a click follows. The Home and End keys are left to the text.
+- The list is opaque, has a shadow and is drawn above the strip, the trail panel and an author's page (`z-30`; the toolbar clips nothing). Under the toolbar the window does not scroll, so on a short window the list scrolls itself. An end to end test checks that a row over the author's frame takes a real click.
+- The toolbar's Home control is a house after Back and Forward. The book that stood first did not read as "home" and is gone.
+
+### Home
+
+- Home fetches `GET /sites` once on the server. Its field is the one field in its large size (see "The one field").
 - While the list is open the three lists under it are hidden, so nothing reads through or around the list.
-- "Wander", "Newly published", the addresses under "Who writes here" and the page rows of the list are shortcuts the browser offers, so they are recorded as `typed`, by the same rule as "More by this author". "Pick up where you left off" reopens history and is `history`.
+- "Wander", "Newly published" and the addresses under "Who writes here" are shortcuts the browser offers, so they are recorded as `typed`, by the same rule as "More by this author". "Pick up where you left off" reopens history and is `history`.
 - The sentence under the wordmark counts the sites and the people who have at least one page.
 
 ### Search
@@ -285,7 +298,8 @@ Each line is a decision made so far, or something knowingly left out.
 
 ### More differences from the B design, on purpose
 
-- The suggestion list has no address row for plain words: the browser must not guess a top level name (see "Home and its field").
+- The suggestion list has no address row for plain words: the browser must not guess a top level name. The design shows "Go to the address tide.zz" for the plain word "tide"; `.zz` is one invented ending among any number, and a row that adds it would send people to an address they never typed (see "The one field").
+- One field in the toolbar where the design has an address field and a search field (see "The one field").
 - Search and History rows are a plain aligned layout with no dotted leaders. The Search header reads "Search of all pages".
 - History's left column lists each loaded day, not "Earlier", and the header says how many visits are loaded.
 - The publish form uses the system's own select for "Publishing as".

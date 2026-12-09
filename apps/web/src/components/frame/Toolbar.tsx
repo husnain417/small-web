@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { useTrail } from "@/lib/trail";
-import { AddressBar } from "./AddressBar";
 import { Icon, type IconName } from "./Icon";
+import { Omnibox } from "./Omnibox";
+import { restValue } from "./omnibox-model";
 import { PersonPicker } from "./PersonPicker";
-import { SearchField } from "./SearchField";
 import {
   toolButton,
   toolButtonDisabled,
@@ -85,6 +86,20 @@ function TrailToggle() {
   );
 }
 
+const fieldPlace = "min-w-0 flex-1";
+
+/** The one field, showing the address of the page on screen or the words searched. */
+function FieldForRoute() {
+  const pathname = usePathname();
+  const q = useSearchParams().get("q");
+  return <Omnibox size="toolbar" rest={restValue(pathname, q)} className={fieldPlace} />;
+}
+
+/** Until the query string can be read, the field goes by the path alone. */
+function FieldForPath() {
+  return <Omnibox size="toolbar" rest={restValue(usePathname(), null)} className={fieldPlace} />;
+}
+
 /** The browser's toolbar: the same controls, in the same place, on every route. */
 export function Toolbar() {
   const pathname = usePathname();
@@ -92,16 +107,6 @@ export function Toolbar() {
 
   return (
     <header className="flex h-[52px] flex-none items-center gap-2 border-b border-rule bg-bar px-4 text-[14px] text-ink">
-      <Link
-        href="/"
-        prefetch={false}
-        aria-label="Home"
-        aria-current={pathname === "/" ? "page" : undefined}
-        className={toolButton}
-      >
-        <Icon name="book" size={18} strokeWidth={1.4} />
-      </Link>
-      <span aria-hidden="true" className={toolDivider} />
       <StepButton
         icon="back"
         name="Back"
@@ -116,8 +121,19 @@ export function Toolbar() {
         target={trail.forwardStop?.title}
         onClick={trail.forward}
       />
-      <AddressBar />
-      <SearchField />
+      <Link
+        href="/"
+        prefetch={false}
+        aria-label="Home"
+        title="Home"
+        aria-current={pathname === "/" ? "page" : undefined}
+        className={toolButton}
+      >
+        <Icon name="home" size={18} />
+      </Link>
+      <Suspense fallback={<FieldForPath />}>
+        <FieldForRoute />
+      </Suspense>
       <PageLink href="/history" icon="history">
         History
       </PageLink>

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
-  addressBar,
+  toolbarField,
   backButton,
   clickFrameLink,
   droppedBox,
@@ -10,6 +10,7 @@ import {
   forwardButton,
   frameLinks,
   frameScrollY,
+  homeField,
   linkGraph,
   openHome,
   readPages,
@@ -29,7 +30,7 @@ test("the recorded walk: four pages deep, back three, forward two, then a new br
 
   // From Home, type an address in the one big field.
   await openHome(page);
-  const field = page.getByRole("combobox");
+  const field = homeField(page);
   await field.fill(first);
   await expect(page.getByRole("option", { selected: true })).toContainText(`Go to the address ${first}`);
   const typed = await recorded(page, () => field.press("Enter"));
@@ -75,7 +76,7 @@ test("the recorded walk: four pages deep, back three, forward two, then a new br
   expect(alternative).toBeDefined();
   expect(alternative).not.toBe(fourth);
   await clickFrameLink(page, alternative!);
-  await expect(addressBar(page)).toHaveValue(alternative!);
+  await expect(toolbarField(page)).toHaveValue(alternative!);
   await expectAt(page, { address: alternative!, position: "trail 5 of 5", back: true, forward: false });
   await expect(trailPanel(page).locator("ol > li")).toHaveCount(5);
   await expect(trailPanel(page).locator("ol")).not.toContainText(fourth);

@@ -106,7 +106,12 @@ export function findDeadLink(graph: Map<string, string[]>): { from: string; dead
   throw new Error("No seeded page links to an address with nothing at it.");
 }
 
-export const addressBar = (page: Page): Locator => page.locator("#address");
+/** The one field in the toolbar. It shows the address of the page on screen, or the words searched. */
+export const toolbarField = (page: Page): Locator => page.getByRole("banner").getByRole("combobox");
+/** The same field in its large size, on Home. */
+export const homeField = (page: Page): Locator => page.getByRole("main").getByRole("combobox");
+/** The list under whichever of the two is in use. */
+export const suggestionList = (page: Page): Locator => page.getByRole("listbox", { name: "What this could mean" });
 export const backButton = (page: Page): Locator => page.getByRole("button", { name: /^Back\b/ });
 export const forwardButton = (page: Page): Locator => page.getByRole("button", { name: /^Forward\b/ });
 export const trailPanel = (page: Page): Locator => page.getByRole("complementary", { name: "Your trail" });
@@ -120,7 +125,7 @@ export async function expectAt(
   page: Page,
   at: { address: string; position: string; back: boolean; forward: boolean; here?: string },
 ): Promise<void> {
-  await expect(addressBar(page)).toHaveValue(at.address);
+  await expect(toolbarField(page)).toHaveValue(at.address);
   await expect(strip(page).getByText(/^trail \d+ of \d+$/)).toHaveText(at.position);
   const here = trailPanel(page).locator('li[aria-current="step"]');
   await expect(here).toHaveCount(1);
@@ -206,17 +211,23 @@ export async function recorded(page: Page, action: () => Promise<unknown>): Prom
   return (await response.json()) as VisitRow;
 }
 
-/** Types in the toolbar's address bar and presses Enter. */
+/** Types an address in the toolbar's field and presses Enter on the address row. */
 export async function typeAddress(page: Page, address: string): Promise<void> {
-  await addressBar(page).fill(address);
-  await addressBar(page).press("Enter");
+  const field = toolbarField(page);
+  // Emptied first, so that the address already on show, typed again, is typing too.
+  await field.fill("");
+  await field.fill(address);
+  await expect(suggestionList(page).getByRole("option", { selected: true })).toContainText("Go to the address");
+  await field.press("Enter");
 }
 
-/** Searches from the toolbar. */
+/**
+ * Searches from the toolbar's field, by its last row. Not by Enter: Enter opens
+ * the first page that contains the letters once the list has it.
+ */
 export async function searchFor(page: Page, words: string): Promise<void> {
-  const field = page.getByRole("textbox", { name: "Search all pages" });
-  await field.fill(words);
-  await field.press("Enter");
+  await toolbarField(page).fill(words);
+  await suggestionList(page).getByRole("option", { name: /^Search every page for/ }).click();
   await expect(page).toHaveURL(new RegExp(`/search\\?q=${encodeURIComponent(words)}$`));
 }
 

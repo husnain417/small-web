@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { API_URL } from "./env";
 import {
-  addressBar,
+  toolbarField,
   backButton,
   expectAt,
   expectPageShown,
@@ -31,7 +31,7 @@ test("search and return: ranked results, a highlighted snippet, and the same lis
   await openHome(page);
   await searchFor(page, word);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(word);
-  await expect(page.getByRole("textbox", { name: "Search all pages" })).toHaveValue(word);
+  await expect(toolbarField(page)).toHaveValue(word);
 
   // Ranked as the API ranks them, best first.
   const results = page.getByRole("list", { name: "Results" }).locator("> li");
@@ -82,8 +82,9 @@ test("search and return: ranked results, a highlighted snippet, and the same lis
   await backButton(page).click();
   await expect(page).toHaveURL(new RegExp(`/search\\?q=${word}$`));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(word);
-  await expect(page.getByRole("textbox", { name: "Search all pages" })).toHaveValue(word);
-  await expect(addressBar(page)).toHaveValue("");
+  await expect(toolbarField(page)).toHaveValue(word);
+  // The words, not an address: the field does not call them one.
+  await expect(page.getByRole("banner").getByText("Address", { exact: true })).toHaveCount(0);
   await expect(results).toHaveCount(before.length);
   for (const [at, result] of before.entries()) await expect(results.nth(at)).toContainText(result.address);
   await expect(page.getByTestId("search-scroll")).not.toContainText(fresh);
@@ -108,7 +109,9 @@ test("search and return: ranked results, a highlighted snippet, and the same lis
 test("search says so when there is nothing to search for or nothing found", async ({ page }) => {
   await page.goto("/search");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing searched yet");
-  await expect(page.getByText("Type a word or two in the search field above.")).toBeVisible();
+  await expect(page.getByText("Type a word or two in the field above.")).toBeVisible();
+  // Interactive before typing: the trail has been read.
+  await expect(strip(page).getByText(/^trail \d+ of \d+$/)).toBeVisible();
 
   await searchFor(page, "zyzzyva");
   await expect(page.getByText("No page uses this word.")).toBeVisible();
@@ -120,51 +123,4 @@ test("search says so when there is nothing to search for or nothing found", asyn
   await page.reload();
   await expect(page.getByText("No page uses this word.")).toBeVisible();
   await expect(here).toContainText("no pages found");
-});
-
-test("the home field asks Search while typing: rows with a snippet from the server, lined up with the search row", async ({
-  page,
-  request,
-}) => {
-  const word = "tide";
-  const found = ((await (await request.get(`${API_URL}/search?q=${word}`)).json()) as Found).results;
-  const listed = found.slice(0, 3);
-  expect(found.length).toBeGreaterThan(0);
-
-  await openHome(page);
-  const field = page.getByRole("combobox");
-  const asked: string[] = [];
-  page.on("request", (sent) => {
-    if (sent.url().startsWith(`${API_URL}/search`)) asked.push(new URL(sent.url()).searchParams.get("q") ?? "");
-  });
-  await field.pressSequentially(word, { delay: 30 });
-  const list = page.getByRole("listbox", { name: "What this could mean" });
-  await expect(list).toContainText(`${listed.length} of ${found.length} that use the word`);
-  // One question for the whole word, not one per letter.
-  expect(asked).toEqual([word]);
-
-  // The best results, in the order Search gave them, each with a line of text and the word marked.
-  const rows = list.getByRole("option");
-  await expect(rows).toHaveCount(listed.length + 1);
-  for (const [at, result] of listed.entries()) {
-    await expect(rows.nth(at)).toContainText(result.title);
-    await expect(rows.nth(at)).toContainText(`${result.address}, by `);
-    await expect(rows.nth(at).locator("p")).toBeVisible();
-  }
-  const marks = await rows.locator("p mark").allTextContents();
-  expect(marks.length).toBeGreaterThanOrEqual(listed.length);
-  for (const mark of marks) expect(mark.toLowerCase()).toContain(word);
-  // No address is guessed for a plain word.
-  await expect(list).not.toContainText("Go to the address");
-
-  // A page row's title starts on the same left edge as the words of the search row.
-  const titleLeft = (await rows.first().locator("span").first().boundingBox())!.x;
-  const searchLeft = (await rows.last().locator("span").first().boundingBox())!.x;
-  expect(Math.abs(titleLeft - searchLeft)).toBeLessThanOrEqual(1);
-
-  // Enter still searches; a page row opens its page.
-  await expect(page.getByRole("option", { selected: true })).toContainText(`Search every page for ${word}`);
-  const visit = await recorded(page, () => rows.first().click());
-  expect(visit).toMatchObject({ address: listed[0].address, via: "typed" });
-  await expectPageShown(page, listed[0].address);
 });

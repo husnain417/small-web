@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { API_URL } from "./env";
-import { addressBar, expectPageShown, getPeople, openHome, recorded, searchFor, strip, uniqueAddress, toolbarLink } from "./helpers";
+import { toolbarField, expectPageShown, getPeople, openHome, recorded, searchFor, strip, uniqueAddress, toolbarLink } from "./helpers";
 
 test("publish: a hostile page is published, contained and findable; a taken address is refused in place", async ({
   page,
@@ -69,7 +69,7 @@ test("publish: a hostile page is published, contained and findable; a taken addr
   const done = toasts.filter({ hasText: `Published ${address}` });
   await expect(done).toBeVisible();
   await expectPageShown(page, address);
-  await expect(addressBar(page)).toHaveValue(address);
+  await expect(toolbarField(page)).toHaveValue(address);
   await expect(done).toBeHidden({ timeout: 10_000 });
 
   // The script did not run: our title is ours, and nothing asked anything.

@@ -1,6 +1,7 @@
 /** The frame's icon set: 16 unit line drawings, coloured by the text colour around them. */
 const PATHS = {
   book: "M8 3.5C6.5 2.5 4 2.5 2 3v9.5c2-.5 4.5-.5 6 .5 1.5-1 4-1 6-.5V3c-2-.5-4.5-.5-6 .5zM8 3.5V13",
+  home: "M2.25 7.75 8 2.75l5.75 5M3.75 6.5v6.75H7V9.75h2v3.5h3.25V6.5",
   back: "M9.5 3.5 5 8l4.5 4.5",
   forward: "M6.5 3.5 11 8l-4.5 4.5",
   search: "M11.25 7a4.25 4.25 0 1 1-8.5 0 4.25 4.25 0 0 1 8.5 0zM10.25 10.25l3.25 3.25",

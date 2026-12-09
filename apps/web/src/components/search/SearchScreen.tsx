@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Snippet } from "@/components/common/Snippet";
 import { label, matchMark, tag } from "@/components/frame/styles";
 import { useEntryScroll } from "@/components/frame/use-entry-scroll";
-import { splitMatch } from "@/components/home/suggestions";
+import { splitMatch } from "@/components/frame/omnibox-model";
 import { getSites, searchSites, type SearchResult, type SiteSummary } from "@/lib/api";
 import { countOf } from "@/lib/format";
 import { useToast } from "@/lib/toast";
@@ -184,7 +184,7 @@ export function SearchScreen({ query }: { query: string }) {
 
       {query === "" ? (
         <p className="py-5 font-serif text-[18px] leading-7 text-body">
-          Type a word or two in the search field above. Search reads every word of every page, titles included.
+          Type a word or two in the field above. Search reads every word of every page, titles included.
         </p>
       ) : load.status === "failed" ? (
         <p role="alert" className="py-5 font-serif text-[18px] leading-7 text-body">

@@ -1,6 +1,6 @@
 /** Class lists shared by the frame's controls, so every screen draws them the same way. */
 
-/** A square icon control in the toolbar (Home, Back, Forward). */
+/** A square icon control in the toolbar (Back, Forward, Home). */
 export const toolButton =
   "flex h-9 w-9 flex-none items-center justify-center rounded-md text-ink hover:bg-hover";
 

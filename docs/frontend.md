@@ -17,7 +17,9 @@ apps/web/src/
     error.tsx             "out of reach", when the API does not answer
   components/
     frame/                the browser's own chrome
-      Toolbar, AddressBar, SearchField, PersonPicker
+      Toolbar, PersonPicker
+      Omnibox             the one field, a combobox with its suggestion list; two sizes (toolbar, home)
+      omnibox-model       address or words, the rows and the default row, the field at rest, splitMatch (pure)
       Screen              strip + content area + trail panel, for one stop
       Strip, TrailPanel, arrival-words, trail-panel-state
       Icon, styles        the icon set and the shared class lists
@@ -25,9 +27,7 @@ apps/web/src/
     common/
       Snippet             a search snippet from the API's segments, matches in <mark>; tidySnippet
     home/
-      Home                the wordmark, the field, the two shortcuts, the three lists
-      HomeField           the field as a combobox, with its suggestion list; asks Search as the person types
-      suggestions         what the list offers for a text and what Search found (pure)
+      Home                the wordmark, the Omnibox in its home size, the two shortcuts, the three lists
       home-model          the sentence under the wordmark, who writes here (pure)
     search/
       SearchScreen        results, "Pages without this word", the snapshot for a return
@@ -92,7 +92,7 @@ For a `search` stop, `stop.query` must be the `q` of the URL (trimmed): the scre
 const go = useGo();
 go("tidepool.zz", { via: "search", query: "tide" });   // a search result
 go(item.address, { via: "history" });                   // a history row
-go(typed, { via: "typed" });                            // anything typed
+go(typed, { via: "typed" });                            // anything typed, and a row picked in the field's list
 ```
 
 Pass the address as typed or as found; never normalise it. `via` is what gets recorded. Do not use `<Link href="/b/...">` for an address: it would be recorded as `typed`. For the browser's own pages use `<Link>` or `router.push` (`searchPath(query)` builds `/search?q=`).
@@ -125,6 +125,21 @@ snapshot.write({ ... });                      // whenever there is something to 
 
 `components/frame/use-entry-scroll.ts`. Put the returned ref on the element that scrolls. `entryKey` is the key of the history entry the screen belongs to (null while the tab is already on another stop), `ready` is true once the rows are on screen. The offset is put back once, then saved while scrolling. Search and History use it.
 
+### The one field: `Omnibox`
+
+`components/frame/Omnibox.tsx`. The toolbar and Home render the same component; there is no other address or search field.
+
+```tsx
+<Omnibox size="toolbar" rest={restValue(pathname, q)} className="min-w-0 flex-1" />   // Toolbar
+<Omnibox size="home" sites={sites} onOpenChange={setListOpen} className="..." />      // Home
+```
+
+- `size` changes measures and type sizes only (the `SIZES` table). Behaviour is the same in both.
+- `rest` is what the field shows when nobody is typing: `restValue()` gives the address on a page or Nowhere (with the small ADDRESS label), the words on Search, nothing on Home, History and Publish.
+- `sites` is optional: a screen that already has the list of sites passes it, so "a page lives there" is known before the server answers. The toolbar has no list and learns it from the answer.
+- It navigates by itself, with `useGo()` and the router. It asks `suggestSites(text, 6, signal)` (`GET /suggest`) 120 ms after the last keystroke (`SUGGEST_DELAY_MS`); nothing else in the app calls that endpoint.
+- The rows and the default row are worked out in `omnibox-model.ts` (`buildRows`). The rules are in `decisions.md`, "The one field".
+
 ### Toasts: `useToast()`
 
 ```tsx
@@ -138,7 +153,7 @@ One `ToastProvider` in the root layout draws them at the bottom right. Without a
 
 ## Screens
 
-- **Home** (`/`). The server fetches `GET /sites` once. The field is a combobox whose rows are put together in `suggestions.ts`: the address row, the search row and the title or address matches from that list at once, and the page rows from `GET /search?q=` once the typing has paused for 200 ms (`SEARCH_DELAY_MS` in `HomeField`; a stale request is aborted, a failure keeps the title matches). "Pick up where you left off" is fetched in the browser for whoever is browsing (`GET /visits?limit=4`) and again when the person changes.
+- **Home** (`/`). The server fetches `GET /sites` once. The field is the `Omnibox` in its home size; while its list is open the three lists under it are hidden. "Pick up where you left off" is fetched in the browser for whoever is browsing (`GET /visits?limit=4`) and again when the person changes.
 - **Search** (`/search?q=`). The page passes the trimmed `q`; `SearchScreen` fetches `GET /search` and `GET /sites` in the browser and keeps both with the history entry (`useEntryData` name `search-results`). A return to the entry draws from what was kept.
 - **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`); on a return it is drawn from there, then the newest page is fetched and merged in (`withLatest`).
 - **Publish** (`/publish`, `?address=` prefills). The preview is `SandboxedPage`, the same component as the page view. API errors are mapped to fields in `publish-model.ts`.
@@ -151,13 +166,14 @@ One `ToastProvider` in the root layout draws them at the bottom right. Without a
   - The config starts its own API on port 3101 against the database `smallweb_e2e` and its own web dev server on port 3100 pointed at that API. It never uses the development ports or the `smallweb` database. MongoDB must be running (`pnpm db`), and ports 3100 and 3101 must be free.
   - `global-setup.ts` drops and seeds `smallweb_e2e`; `global-teardown.ts` drops it. `database.ts` refuses any other database name.
   - `helpers.ts`: an author's page runs no script, so the tests read its frame from our document (same origin) and click in it with the real mouse. Walks are found in the link graph of the seeded pages, not written down.
-  - Specs: `trail` (the recorded walk, restore on return, the same address typed again, refresh and deep link), `search` (with the Home field's rows from Search), `nowhere`, `history`, `publish`, `containment`.
-  - `screenshots.spec.ts` is skipped unless `SHOTS_DIR=<folder>` is set; then it writes the seven screens of the design as PNG files, plus Nowhere with no mentions (`B-Nowhere-empty`) and a toast.
+  - `helpers.ts` also has the field: `toolbarField`, `homeField`, `suggestionList`, `typeAddress` (Enter on the address row) and `searchFor` (a click on the search row, because Enter opens the first page once the list has it).
+  - Specs: `trail` (the recorded walk, restore on return, the same address typed again, refresh and deep link), `search`, `omnibox` (the list while typing, Enter on a page, an address and the search row, the list over an open page, the Home button, one text field in the toolbar), `nowhere`, `history`, `publish`, `containment`.
+  - `screenshots.spec.ts` is skipped unless `SHOTS_DIR=<folder>` is set; then it writes the seven screens of the design as PNG files, plus Nowhere with no mentions (`B-Nowhere-empty`), the field in use in both sizes (`Omnibox-toolbar-typing`, `Omnibox-home-typing`) and a toast.
   - Playwright is pinned to the version whose Chromium build is the one installed. If the browser is missing: `pnpm --filter web exec playwright install chromium`.
 
 ### Other things to know
 
 - The publish page receives `?address=` from Nowhere.
 - `TrailPanel` shows what a search stop found ("5 pages found"). `SearchScreen` calls `getTrailStore().noteResultCount(entryKey, count)` when its results arrive; the count is kept on the stop record (`resultCount`). Until then the line reads "search results".
-- The toolbar's search field shows the `q` of the URL on `/search`.
+- The toolbar, left to right: Back, Forward, Home (a house, a link to `/`), the field, History, Publish, Trail, who is browsing.
 - `VIA_ICON` and `VIA_WORD` in `components/frame/arrival-words.tsx` are the glyph and word for each `via`. History has its own word list (`ARRIVED_WORD`), because a recorded return does not say whether it was Back or Forward.

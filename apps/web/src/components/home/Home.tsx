@@ -1,19 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { VIA_ICON, VIA_WORD } from "@/components/frame/arrival-words";
 import { Icon } from "@/components/frame/Icon";
+import { Omnibox } from "@/components/frame/Omnibox";
 import { label, listTitle, textLink } from "@/components/frame/styles";
 import { getVisits, type HistoryItem, type SiteSummary } from "@/lib/api";
 import { formatWhen } from "@/lib/format";
 import { usePerson } from "@/lib/person";
 import { useToast } from "@/lib/toast";
-import { searchPath, useGo } from "@/lib/trail";
-import { HomeField } from "./HomeField";
+import { useGo } from "@/lib/trail";
 import { describeWeb, writers } from "./home-model";
-import type { Suggestion } from "./suggestions";
 
 const RECENT = 4;
 const NEWEST = 5;
@@ -110,23 +108,16 @@ function PickUp() {
 }
 
 /**
- * Home: what shows when the address bar is empty. One field for both searching
- * and going somewhere, two shortcuts, and three lists of real data. Everything
+ * Home: what shows when the address bar is empty. The browser's one field in
+ * its large size, two shortcuts, and three lists of real data. Everything
  * that opens an address here is a shortcut the browser offers, so it is
  * recorded as `typed`; the "left off" rows reopen history and are `history`.
  */
 export function Home({ sites }: { sites: SiteSummary[] }) {
   const { people } = usePerson();
   const go = useGo();
-  const router = useRouter();
   const toast = useToast();
   const [listOpen, setListOpen] = useState(false);
-
-  function choose(option: Suggestion) {
-    if (option.kind === "address") go(option.address, { via: "typed" });
-    else if (option.kind === "page") go(option.site.address, { via: "typed" });
-    else router.push(searchPath(option.query));
-  }
 
   function wander() {
     if (sites.length === 0) {
@@ -143,7 +134,7 @@ export function Home({ sites }: { sites: SiteSummary[] }) {
       <h1 className="mt-[60px] font-serif text-[46px] leading-[54px] font-medium tracking-[-0.015em]">The Small Web</h1>
       <p className="mt-1 font-serif text-[17px] leading-[22px] text-muted italic">{describeWeb(sites)}</p>
 
-      <HomeField sites={sites} onChoose={choose} onOpenChange={setListOpen} />
+      <Omnibox size="home" sites={sites} onOpenChange={setListOpen} className="mt-6 w-[640px] max-w-full flex-none" />
 
       <div className="mt-3.5 flex items-center gap-4 text-[14px] leading-[22px]">
         <button type="button" onClick={wander} className="flex items-center gap-1.5 text-ink hover:underline">

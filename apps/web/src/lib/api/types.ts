@@ -42,6 +42,22 @@ export interface SearchResponse {
   results: SearchResult[];
 }
 
+/** One page offered while typing: `GET /suggest`. `matchedIn` is the best place the typed letters were found. */
+export interface SuggestResult {
+  address: string;
+  title: string;
+  author: SiteAuthor;
+  matchedIn: "title" | "address" | "text";
+  snippet: SnippetSegment[];
+}
+
+export interface SuggestResponse {
+  query: string;
+  results: SuggestResult[];
+  /** How many pages match in all, which can be more than were sent. */
+  total: number;
+}
+
 export interface NewSite {
   address: string;
   title: string;

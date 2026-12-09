@@ -7,6 +7,7 @@ import type {
   Site,
   SiteLookup,
   SiteSummary,
+  SuggestResponse,
   Visit,
 } from "./types";
 
@@ -146,6 +147,17 @@ export function searchSites(
   signal?: AbortSignal,
 ): Promise<SearchResponse> {
   return apiRequest<SearchResponse>(`/search${query({ q })}`, { signal });
+}
+
+/** Pages that contain the typed letters anywhere, for the list under the field. */
+export function suggestSites(
+  q: string,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<SuggestResponse> {
+  return apiRequest<SuggestResponse>(`/suggest${query({ q, limit })}`, {
+    signal,
+  });
 }
 
 export function recordVisit(visit: NewVisit): Promise<Visit> {
