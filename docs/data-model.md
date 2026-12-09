@@ -4,16 +4,17 @@ MongoDB, three collections. Schemas live in `apps/api/src/<feature>/<name>.schem
 
 ## sites
 
-One page of HTML published at an address. Publish only: a site is never edited.
+One page of HTML published at an address. Its author can replace the title and HTML or delete it; the address never changes.
 
 | Field | Type | Why |
 | --- | --- | --- |
 | `address` | string | Where the page lives, for example `tidepool.zz`. Always stored normalised (see `common/address.ts`). |
 | `title` | string | Shown in results and history. Searched with weight 5. |
-| `html` | string | The page itself, sanitised at publish time. Embedded because a site is exactly one page. |
-| `text` | string | Plain text taken from `html` at publish time. Exists only so search does not match tag names or CSS. |
+| `html` | string | The page itself, sanitised when published and again on every update. Embedded because a site is exactly one page. |
+| `text` | string | Plain text taken from `html` whenever it is stored. Exists only so search does not match tag names or CSS. |
 | `authorId` | ObjectId, ref `people` | Who published it. |
-| `publishedAt` | Date | When it was published. |
+| `publishedAt` | Date | When it was published. Never changes. |
+| `updatedAt` | Date, optional | When the author last replaced the title and HTML. Absent until the first update; the API returns `null` then. |
 
 Indexes:
 

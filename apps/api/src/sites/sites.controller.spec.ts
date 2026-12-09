@@ -35,6 +35,7 @@ describe('sites', () => {
         html: '<h1>Tidepool</h1><p>Limpets and anemones.</p>',
         author: { id: maraId, name: 'mara' },
         publishedAt: expect.any(String),
+        updatedAt: null,
       });
       const publishedAt = Date.parse(response.body.publishedAt);
       expect(publishedAt).toBeGreaterThanOrEqual(before);
@@ -326,6 +327,7 @@ describe('sites', () => {
         'html',
         'publishedAt',
         'title',
+        'updatedAt',
       ]);
     });
 

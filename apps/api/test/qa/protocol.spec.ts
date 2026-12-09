@@ -55,15 +55,12 @@ describe('QA protocol and error shape', () => {
     ['GET', '/admin'],
     ['GET', '/.env'],
     ['PUT', '/sites'],
-    ['PUT', '/sites/tidepool.zz'],
     ['PATCH', '/sites/tidepool.zz'],
-    ['DELETE', '/sites/tidepool.zz'],
     ['DELETE', '/sites'],
     ['POST', '/sites/tidepool.zz'],
     ['POST', '/people'],
     ['DELETE', '/people'],
     ['POST', '/search'],
-    ['DELETE', '/visits'],
     ['PUT', '/visits'],
     ['PATCH', '/visits/5eed00030000000000000001'],
   ])('answers %s %s with 404 not_found in the usual shape', async (method, path) => {
@@ -78,16 +75,17 @@ describe('QA protocol and error shape', () => {
     });
   });
 
-  it('there is no way to edit or delete a site: publish only', async () => {
+  it('a site is not edited or deleted without saying who asks, and never by PATCH', async () => {
     await request(app.server)
       .post('/sites')
       .send({ address: 'keep.zz', title: 'Keep', html: '<p>kept</p>', authorId: mara })
       .expect(201);
+    const statuses = { put: 400, patch: 404, delete: 400 } as const;
     for (const method of ['put', 'patch', 'delete'] as const) {
       await request(app.server)
         [method]('/sites/keep.zz')
         .send({ title: 'Changed', html: '<p>changed</p>' })
-        .expect(404);
+        .expect(statuses[method]);
     }
     const got = await request(app.server).get('/sites/keep.zz').expect(200);
     expect(got.body).toMatchObject({ title: 'Keep', html: '<p>kept</p>' });

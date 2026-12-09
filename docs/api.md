@@ -21,17 +21,19 @@ Every error has the same shape:
 | 400 | `validation_failed` | A field is missing, the wrong type or out of range. Includes a malformed id, and a query parameter the endpoint does not know. |
 | 400 | `invalid_address` | Publishing to an address with the wrong shape. |
 | 400 | `empty_page` | Publishing HTML that has nothing left after sanitising. |
-| 400 | `no_such_person` | `authorId` or `personId` is well formed but nobody has it. |
+| 400 | `no_such_person` | `authorId` or `personId` is well formed but nobody has it. On `DELETE /visits/:id` that is a 404 `no_such_visit` instead. |
 | 400 | `invalid_cursor` | The `cursor` did not come from this API. |
-| 400 | `bad_request` | The body is not valid JSON, is not sent as `Content-Type: application/json` (forms and plain text are refused on `POST`), or the URL cannot be decoded. |
+| 400 | `bad_request` | The body is not valid JSON, is not sent as `Content-Type: application/json` (forms and plain text are refused on `POST` and `PUT`), or the URL cannot be decoded. |
 | 415 | `bad_request` | The JSON body uses a charset or content encoding the server does not know. |
+| 403 | `not_author` | Changing or deleting a site as someone who did not publish it. |
 | 404 | `no_such_address` | Nothing is published at the address, or it is malformed. |
+| 404 | `no_such_visit` | Deleting a visit that does not exist or belongs to someone else. |
 | 404 | `not_found` | No such route. |
 | 409 | `address_taken` | Publishing to an address that already has a site. |
 | 413 | `payload_too_large` | The body is over 1 MB. |
 | 500 | `internal_error` | A bug. Bad input never causes it. |
 
-Every `GET` endpoint refuses query parameters it does not list, with 400 `validation_failed`. `/search?Q=tide` is an error, not an empty result.
+Every `GET`, `PUT` and `DELETE` endpoint refuses query parameters it does not list, with 400 `validation_failed`. `/search?Q=tide` is an error, not an empty result. `DELETE` takes no body: one that is sent is ignored.
 
 ## GET /people
 
@@ -67,7 +69,7 @@ GET /sites
 
 One page. The address is normalised first (trimmed, lowercased, one leading scheme and trailing slashes dropped), so `/sites/HTTP%3A%2F%2FTidepool.ZZ%2F` finds `tidepool.zz`.
 
-- 200: `{ address, title, html, author: { id, name }, publishedAt }`. `html` is already sanitised.
+- 200: `{ address, title, html, author: { id, name }, publishedAt, updatedAt }`. `html` is already sanitised. `updatedAt` is when the author last replaced the page with `PUT /sites/:address`, `null` when they never did. `publishedAt` never changes.
 - 404 `no_such_address`: nothing is there, or the address is malformed.
 
 ```
@@ -78,7 +80,8 @@ GET /sites/tidepool.zz
   "title": "Tidepool Notes",
   "html": "<style>...</style><div class=\"page\">...</div>",
   "author": { "id": "5eed00010000000000000001", "name": "mara" },
-  "publishedAt": "2026-02-02T09:00:00.000Z"
+  "publishedAt": "2026-02-02T09:00:00.000Z",
+  "updatedAt": null
 }
 
 GET /sites/Nowhere.ZZ
@@ -88,7 +91,7 @@ GET /sites/Nowhere.ZZ
 
 ## POST /sites
 
-Publish a page. The server sets `publishedAt`.
+Publish a page. The server sets `publishedAt`; `updatedAt` starts as `null`.
 
 | Field | Rule |
 | --- | --- |
@@ -111,8 +114,61 @@ POST /sites
   "title": "Kelp",
   "html": "<p>Hello</p>",
   "author": { "id": "5eed00010000000000000001", "name": "mara" },
-  "publishedAt": "2026-12-09T12:00:00.000Z"
+  "publishedAt": "2026-12-09T12:00:00.000Z",
+  "updatedAt": null
 }
+```
+
+## PUT /sites/:address
+
+Replace a page's title and HTML. Only its author may. The address in the URL is normalised as on `GET /sites/:address` and cannot be changed; `publishedAt` stays and the server sets `updatedAt`. Search and suggestions use the new content at once.
+
+| Field | Rule |
+| --- | --- |
+| `title` | As on `POST /sites`. |
+| `html` | As on `POST /sites`: same size limit, same sanitising. |
+| `personId` | Id of an existing person, who must be the page's author. |
+
+Checked in this order: the fields, the address, the person, the author.
+
+- 200: the site, same shape as `GET /sites/:address`, with `updatedAt` set.
+- 400 `validation_failed` (also a missing or malformed `personId`, or any query parameter), `empty_page` or `no_such_person`.
+- 403 `not_author`: `personId` is someone else.
+- 404 `no_such_address`: nothing is there, or the address is malformed.
+- 413 `payload_too_large`.
+
+```
+PUT /sites/kelp.zz
+{ "title": "Kelp, revised", "html": "<p>Hello again</p><script>x()</script>", "personId": "5eed00010000000000000001" }
+200
+{
+  "address": "kelp.zz",
+  "title": "Kelp, revised",
+  "html": "<p>Hello again</p>",
+  "author": { "id": "5eed00010000000000000001", "name": "mara" },
+  "publishedAt": "2026-12-09T12:00:00.000Z",
+  "updatedAt": "2026-12-09T12:30:00.000Z"
+}
+
+PUT /sites/kelp.zz
+{ "title": "Mine now", "html": "<p>Hi</p>", "personId": "5eed00010000000000000003" }
+403
+{ "statusCode": 403, "code": "not_author", "message": "Only its author can change kelp.zz." }
+```
+
+## DELETE /sites/:address?personId=
+
+Delete a page. Only its author may. Visits to the address are kept: afterwards `GET /sites/:address` is a 404 and history items for it say `exists: false`. The address is free to publish again, by anyone.
+
+- `personId`: required. Id of an existing person, who must be the page's author.
+- 204, no body.
+- 400 `validation_failed` (missing or malformed `personId`, any other parameter) or `no_such_person`.
+- 403 `not_author`.
+- 404 `no_such_address`: nothing is there (also the second time), or the address is malformed.
+
+```
+DELETE /sites/kelp.zz?personId=5eed00010000000000000001
+204
 ```
 
 ## GET /search?q=
@@ -244,7 +300,7 @@ One person's history, newest first.
 - 200: `{ items, nextCursor }`. `nextCursor` is `null` on the last page. Each item is `{ id, address, at, via, from, query, title, exists }`. `from` is the page the person came from and `query` the words they searched, as recorded by `POST /visits`; both keys are always there, `null` when nothing was recorded. `exists` says whether a site is at the address now, and `title` is its title or `null`.
 - 400 `validation_failed`, `invalid_cursor` or `no_such_person`.
 
-Visits recorded while you page do not move the pages you have not fetched yet. They show up when you start again from the first page.
+Visits recorded while you page do not move the pages you have not fetched yet. They show up when you start again from the first page. The `id` of an item is what `DELETE /visits/:id` takes.
 
 ```
 GET /visits?personId=5eed00010000000000000001&limit=2
@@ -256,4 +312,42 @@ GET /visits?personId=5eed00010000000000000001&limit=2
   ],
   "nextCursor": "MTc3MzQ4MjEwMDAwMF81ZWVkMDAwMzAwMDAwMDAwMDAwMDAwMGQ"
 }
+```
+
+## DELETE /visits/:id?personId=
+
+Delete one entry from a person's history.
+
+- `id`: the `id` of a visit from `GET /visits` or `POST /visits`.
+- `personId`: required. The person whose history it is.
+- 204, no body.
+- 400 `validation_failed`: a malformed `id` or `personId`, no `personId`, or any other parameter.
+- 404 `no_such_visit`: no visit has that id, or it is not this person's (also when nobody has that `personId`). The answer is the same in each case, so it does not reveal whether someone else's visit exists. Deleting the same visit twice gives this the second time.
+
+```
+DELETE /visits/5eed0003000000000000000d?personId=5eed00010000000000000001
+204
+
+DELETE /visits/5eed0003000000000000000d?personId=5eed00010000000000000001
+404
+{ "statusCode": 404, "code": "no_such_visit", "message": "There is no such visit." }
+```
+
+## DELETE /visits?personId=&day=
+
+Clear one person's history, all of it or one day of it. Nobody else's visits are touched.
+
+- `personId`: required. There is no way to clear everyone's history.
+- `day`: optional, `YYYY-MM-DD` exactly, a real calendar date. Only visits whose `at` is on that day in UTC are deleted, from `00:00:00.000` to `23:59:59.999`.
+- 200: `{ deleted }`, the number of visits deleted. Zero is not an error.
+- 400 `validation_failed` (no `personId` or a malformed one, a `day` such as `2026-02-30`, `2026-3-4` or `today`, any other parameter) or `no_such_person`, as on `GET /visits`.
+
+```
+DELETE /visits?personId=5eed00010000000000000001&day=2026-03-14
+200
+{ "deleted": 9 }
+
+DELETE /visits?personId=5eed00010000000000000001
+200
+{ "deleted": 5 }
 ```

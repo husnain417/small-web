@@ -28,6 +28,10 @@ export class Site {
 
   @Prop({ type: Date, required: true })
   publishedAt: Date;
+
+  /** Set each time the author replaces the page. Absent until then. */
+  @Prop({ type: Date })
+  updatedAt?: Date;
 }
 
 export type SiteDocument = HydratedDocument<Site>;

@@ -342,6 +342,7 @@ describe('QA publish and browse', () => {
         'html',
         'publishedAt',
         'title',
+        'updatedAt',
       ]);
       expect(response.body.author).toEqual({ id: maraId, name: 'mara' });
       const stored = await app.sites.findOne({ address: 'tidepool.zz' }).lean();

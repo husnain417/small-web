@@ -7,6 +7,7 @@ import {
   ADDRESS_MAX_RAW_LENGTH,
   normalizeAddress,
 } from '../common/address.js';
+import { ApiError } from '../common/api-error.js';
 import { objectIdSchema } from '../common/object-id.js';
 import { limitSchema, querySchema } from '../common/query.js';
 import { PeopleService } from '../people/people.service.js';
@@ -53,6 +54,31 @@ export const listVisitsSchema = querySchema({
   limit: limitSchema(MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE),
 });
 export type ListVisitsInput = z.infer<typeof listVisitsSchema>;
+
+export const deleteVisitSchema = querySchema({ personId: objectIdSchema });
+export type DeleteVisitInput = z.infer<typeof deleteVisitSchema>;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** `YYYY-MM-DD`, a real calendar date, as the first instant of that UTC day. */
+const daySchema = z
+  .string()
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, 'must be a date as YYYY-MM-DD')
+  .transform((day) => ({ day, start: new Date(`${day}T00:00:00.000Z`) }))
+  .refine(
+    ({ day, start }) =>
+      !Number.isNaN(start.getTime()) &&
+      start.toISOString().slice(0, 10) === day,
+    'must be a real calendar date',
+  )
+  .transform(({ start }) => start);
+
+// `personId` is required: there is no way to clear everyone's history.
+export const clearVisitsSchema = querySchema({
+  personId: objectIdSchema,
+  day: daySchema.optional(),
+});
+export type ClearVisitsInput = z.infer<typeof clearVisitsSchema>;
 
 export interface RecordedVisit {
   id: string;
@@ -150,5 +176,36 @@ export class VisitsService {
           ? encodeVisitCursor({ at: last.at, id: last._id })
           : null,
     };
+  }
+
+  /**
+   * Deletes one visit of this person. Someone else's visit gets the same 404
+   * as one that does not exist, so ids cannot be probed.
+   */
+  async remove(id: string, input: DeleteVisitInput): Promise<void> {
+    const { deletedCount } = await this.visits.deleteOne({
+      _id: new Types.ObjectId(id),
+      personId: new Types.ObjectId(input.personId),
+    });
+    if (deletedCount === 0) {
+      throw new ApiError(404, 'no_such_visit', 'There is no such visit.');
+    }
+  }
+
+  /** Clears this person's history, or only one UTC day of it. */
+  async clear(input: ClearVisitsInput): Promise<{ deleted: number }> {
+    const person = await this.people.require(input.personId);
+    const { deletedCount } = await this.visits.deleteMany({
+      personId: new Types.ObjectId(person.id),
+      ...(input.day
+        ? {
+            at: {
+              $gte: input.day,
+              $lt: new Date(input.day.getTime() + DAY_MS),
+            },
+          }
+        : {}),
+    });
+    return { deleted: deletedCount };
   }
 }
