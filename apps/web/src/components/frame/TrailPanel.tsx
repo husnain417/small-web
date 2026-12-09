@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { pagesFound } from "@/lib/format";
 import { useGo, useTrail, type DroppedStop, type StopInfo, type TrailStop } from "@/lib/trail";
 import { VIA_ICON, VIA_WORD } from "./arrival-words";
 import { Icon } from "./Icon";
-import { label, titleLink } from "./styles";
+import { label, textLink, titleLink } from "./styles";
 
 /** The line under a stop's title: what the stop is, in a word or an address. */
 function StopPlace({ stop }: { stop: StopInfo & { resultCount?: number } }) {
@@ -23,7 +23,8 @@ function StopPlace({ stop }: { stop: StopInfo & { resultCount?: number } }) {
     case "history":
       return <span>where you have been</span>;
     case "publish":
-      return <span>a new page</span>;
+      // The publish screen is one stop kind with two uses; its title says which.
+      return <span>{stop.title.startsWith("Edit ") ? "changing a page" : "a new page"}</span>;
   }
 }
 
@@ -59,7 +60,8 @@ function StopRow({
     <li
       aria-current={here ? "step" : undefined}
       className={`flex gap-[9px] border-b border-hairline py-2 ${
-        here ? "-mx-5 bg-leaf px-5 shadow-here" : ""
+        // The marker fades onto the stop it arrives at.
+        here ? "m-here -mx-5 bg-leaf px-5 shadow-here" : ""
       }`}
     >
       <span className="w-3 flex-none text-[12px] leading-5 text-muted tabular-nums">{number}</span>
@@ -79,16 +81,24 @@ function StopRow({
           <StopPlace stop={stop} />
           {stop.via && <span className="flex-none">{VIA_WORD[stop.via]}</span>}
         </div>
-        {here && <div className={`${label} mt-0.5 text-accent`}>You are here</div>}
+        {here && <div className={`${label} m-fade mt-0.5 text-accent`}>You are here</div>}
       </div>
     </li>
   );
 }
 
+/** The drop last drawn, so its box fades in when the drop happens and not again on every screen after. */
+let drawnDrop = "";
+
 function Dropped({ dropped }: { dropped: DroppedStop[] }) {
   const go = useGo();
+  const drop = dropped.map(({ stop }) => stop.key).join(" ");
+  const [fresh] = useState(() => drop !== drawnDrop);
+  useEffect(() => {
+    drawnDrop = drop;
+  }, [drop]);
   return (
-    <div className="mt-3.5 rounded-md border border-dashed border-dash px-3 py-2.5">
+    <div className={`mt-3.5 rounded-md border border-dashed border-dash px-3 py-2.5 ${fresh ? "m-fade" : ""}`}>
       <div className={`${label} text-muted`}>Dropped from the trail</div>
       {dropped.map(({ stop, position }) => {
         const address = stop.kind === "page" || stop.kind === "nowhere" ? stop.address : undefined;
@@ -100,7 +110,7 @@ function Dropped({ dropped }: { dropped: DroppedStop[] }) {
                 type="button"
                 // A shortcut the browser offers, so it counts as typed.
                 onClick={() => go(address, { via: "typed" })}
-                className="min-w-0 truncate font-mono text-[14px] leading-5 line-through hover:text-ink"
+                className="m-colors min-w-0 truncate font-mono text-[14px] leading-5 line-through hover:text-ink"
               >
                 {address}
               </button>
@@ -116,7 +126,7 @@ function Dropped({ dropped }: { dropped: DroppedStop[] }) {
       <p className="mt-1.5 text-[12.5px] leading-[18px] text-muted">
         Left behind when you set off from stop {dropped[0].leftFrom}. You went back, then set off
         somewhere new, so Forward no longer leads there. It is still in{" "}
-        <Link href="/history" prefetch={false} className="text-accent underline hover:text-accent-dark">
+        <Link href="/history" prefetch={false} className={textLink}>
           History
         </Link>
         .

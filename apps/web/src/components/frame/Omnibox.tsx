@@ -361,7 +361,7 @@ export function Omnibox({
               change("");
               input.current?.focus();
             }}
-            className={`flex flex-none items-center justify-center text-ink hover:bg-hover ${s.button}`}
+            className={`m-colors flex flex-none items-center justify-center text-ink hover:bg-hover ${s.button}`}
           >
             <Icon name="cross" />
           </button>
@@ -371,7 +371,7 @@ export function Omnibox({
               type="button"
               aria-label="Go"
               onClick={() => input.current?.focus()}
-              className={`flex flex-none items-center justify-center text-ink hover:bg-hover ${s.button}`}
+              className={`m-colors flex flex-none items-center justify-center text-ink hover:bg-hover ${s.button}`}
             >
               <Icon name="arrowRight" size={18} />
             </button>
@@ -387,7 +387,7 @@ export function Omnibox({
         // Keep the field focused while a row is pressed, so the click lands before the list closes.
         onMouseDown={(event) => event.preventDefault()}
         // Above the strip, the trail panel and an author's page.
-        className={`absolute right-0 left-0 z-30 border border-dash bg-leaf shadow-list ${s.list}`}
+        className={`m-drop absolute right-0 left-0 z-30 border border-dash bg-leaf shadow-list ${s.list}`}
       >
         {open &&
           rows.map((row, at) => {
@@ -428,7 +428,7 @@ export function Omnibox({
                     if (!here) setMoved(row.id);
                   }}
                   onClick={() => follow(row)}
-                  className={`cursor-pointer text-ink ${here ? "bg-chosen shadow-here" : ""} ${
+                  className={`m-colors cursor-pointer text-ink ${here ? "bg-chosen shadow-here" : ""} ${
                     row.kind === "search" && at > 0 ? "border-t border-rule" : ""
                   } ${row.kind === "page" && rows[at + 1]?.kind === "page" ? "border-b border-hairline" : ""}`}
                 >

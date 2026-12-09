@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HistoryItem, VisitVia } from "@/lib/api";
-import { ARRIVED_WORD, arrivalDetail, filterVisits, groupByDay, rowTitle, VIA_CHIPS, withLatest } from "./history-model";
+import { ARRIVED_WORD, arrivalDetail, filterVisits, groupByDay, putBack, rowTitle, VIA_CHIPS, withLatest } from "./history-model";
 
 let nextId = 0;
 function visit(at: string, address: string, via: VisitVia, more: Partial<HistoryItem> = {}): HistoryItem {
@@ -122,5 +122,14 @@ describe("groupByDay", () => {
 
   it("gives no groups for no rows", () => {
     expect(groupByDay([], now, "UTC")).toEqual([]);
+  });
+});
+
+describe("putBack", () => {
+  it("puts a removed row back in its place, newest first, and never twice", () => {
+    const [first, second, third] = items;
+    expect(putBack([first, third], [second]).map((item) => item.id)).toEqual([first.id, second.id, third.id]);
+    expect(putBack([first, second], [second])).toHaveLength(2);
+    expect(putBack([], [third, first]).map((item) => item.id)).toEqual([first.id, third.id]);
   });
 });

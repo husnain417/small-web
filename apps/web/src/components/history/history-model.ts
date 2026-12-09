@@ -70,6 +70,14 @@ export function withLatest(kept: HistoryItem[], latest: HistoryItem[]): HistoryI
   return [...added, ...kept.map((item) => now.get(item.id) ?? item)];
 }
 
+/** Rows put back where they belong after a removal was undone or refused: newest first, each once. */
+export function putBack(items: HistoryItem[], back: HistoryItem[]): HistoryItem[] {
+  const known = new Set(items.map((item) => item.id));
+  const all = [...items, ...back.filter((item) => !known.has(item.id))];
+  // ISO times sort as text. The sort is stable, so rows of the same instant keep their order.
+  return all.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+}
+
 export interface DayGroup {
   /** "2026-12-09": also the group's anchor. */
   key: string;

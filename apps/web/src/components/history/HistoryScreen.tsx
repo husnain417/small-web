@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { VIA_ICON } from "@/components/frame/arrival-words";
 import { Icon } from "@/components/frame/Icon";
-import { formField, label, tag, textLink } from "@/components/frame/styles";
+import { formField, label, quietButton, quietDanger, tag, textLink } from "@/components/frame/styles";
 import { useEntryScroll } from "@/components/frame/use-entry-scroll";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
 import { Loading, Skeleton } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
-import { getVisits, type HistoryItem } from "@/lib/api";
+import { ApiError, clearVisits, deleteVisit, failureSentence, getVisits, type HistoryItem } from "@/lib/api";
 import { countOf, formatTime } from "@/lib/format";
 import { usePerson } from "@/lib/person";
 import { useToast } from "@/lib/toast";
@@ -19,6 +20,7 @@ import {
   arrivalDetail,
   filterVisits,
   groupByDay,
+  putBack,
   rowTitle,
   VIA_CHIPS,
   withLatest,
@@ -46,20 +48,54 @@ interface Loaded {
   nextCursor: string | null;
 }
 
-const COLUMNS = "grid grid-cols-[64px_minmax(0,1fr)_160px_270px] items-center gap-x-4";
+const COLUMNS = "grid grid-cols-[64px_minmax(0,1fr)_160px_270px_24px] items-center gap-x-4";
 
-function Row({ item }: { item: HistoryItem }) {
+/** How long a removed row takes to close up (the base duration of `globals.css`). */
+const COLLAPSE_MS = 180;
+/** How many deletes are in flight at once when a day is cleared. */
+const AT_ONCE = 6;
+
+/** What the confirm dialog is asking about. */
+type Asking = { kind: "day"; title: string; ids: string[] } | { kind: "all" };
+
+function Row({ item, onRemove }: { item: HistoryItem; onRemove: (item: HistoryItem) => void }) {
   const go = useGo();
+  const row = useRef<HTMLLIElement>(null);
+  const leaving = useRef(false);
   const returned = item.via === "back_forward";
+
+  /** The row closes up, then it is taken out of the list. Without motion it is taken out at once. */
+  function remove() {
+    if (leaving.current) return;
+    const box = row.current;
+    if (!box || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      onRemove(item);
+      return;
+    }
+    leaving.current = true;
+    box.style.height = `${box.offsetHeight}px`;
+    box.style.minHeight = "0";
+    box.style.overflow = "hidden";
+    // Read once, so the browser starts the transition from the full height.
+    void box.offsetHeight;
+    box.style.transition = `height ${COLLAPSE_MS}ms var(--motion-ease), opacity ${COLLAPSE_MS}ms var(--motion-ease)`;
+    box.style.height = "0px";
+    box.style.opacity = "0";
+    window.setTimeout(() => onRemove(item), COLLAPSE_MS);
+  }
+
   return (
-    <li className={`${COLUMNS} min-h-[34px] border-b border-hairline whitespace-nowrap ${returned ? "text-faint" : ""}`}>
+    <li
+      ref={row}
+      className={`group/row m-colors ${COLUMNS} min-h-[34px] border-b border-hairline whitespace-nowrap hover:bg-row ${returned ? "text-faint" : ""}`}
+    >
       <span className={`tabular-nums ${returned ? "" : "text-body"}`}>{formatTime(item.at)}</span>
       <span className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
           // Opening a row is a new arrival, by History. It is not a move along the trail.
           onClick={() => go(item.address, { via: "history" })}
-          className={`min-w-0 truncate text-left font-serif hover:underline ${
+          className={`min-w-0 truncate text-left font-serif m-underline ${
             returned
               ? "pl-4 text-[16px] italic"
               : item.exists
@@ -89,6 +125,16 @@ function Row({ item }: { item: HistoryItem }) {
           )}
         </span>
       </span>
+      {/* Shown when the row is pointed at or the button has focus. Where nothing can hover, it is always shown. */}
+      <button
+        type="button"
+        aria-label={`Remove ${rowTitle(item)} from history`}
+        title="Remove from history"
+        onClick={remove}
+        className="m-colors flex h-6 w-6 items-center justify-center rounded text-muted opacity-0 group-hover/row:opacity-100 hover:bg-hover hover:text-accent focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+      >
+        <Icon name="cross" size={14} />
+      </button>
     </li>
   );
 }
@@ -132,17 +178,33 @@ export function HistoryLoading() {
   );
 }
 
-function Day({ group }: { group: DayGroup }) {
+function Day({
+  group,
+  onRemove,
+  onClear,
+}: {
+  group: DayGroup;
+  onRemove: (item: HistoryItem) => void;
+  onClear: (group: DayGroup) => void;
+}) {
   return (
     <section aria-labelledby={`day-${group.key}`}>
       <div id={`day-${group.key}`} className="flex h-8 items-baseline gap-2.5 border-b border-dash leading-8">
         <h2 className="font-serif text-[17px] leading-8 font-semibold">{group.title}</h2>
         <span className="text-[13px] text-muted">{group.detail}</span>
         <span className="ml-auto text-[13px] text-muted tabular-nums">{countOf(group.items.length, "visit")}</span>
+        <button
+          type="button"
+          aria-label={`Clear day: ${group.title}`}
+          onClick={() => onClear(group)}
+          className={`${quietButton} ${quietDanger} self-center`}
+        >
+          Clear day
+        </button>
       </div>
       <ol>
         {group.items.map((item) => (
-          <Row key={item.id} item={item} />
+          <Row key={item.id} item={item} onRemove={onRemove} />
         ))}
       </ol>
     </section>
@@ -307,6 +369,130 @@ export function HistoryScreen() {
     return () => observer.disconnect();
   }, [scroller]);
 
+  /** Rows taken off the screen whose delete has not been sent yet: the toast's Undo can still bring them back. */
+  const pending = useRef(new Map<string, { item: HistoryItem; personId: string; toastId: number }>());
+  /** False once the screen is left: a row that finishes closing then is deleted at once. */
+  const alive = useRef(true);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [clearing, setClearing] = useState(false);
+
+  const restore = useCallback((item: HistoryItem, whose: string) => {
+    setLoaded((was) => (was && was.personId === whose ? { ...was, items: putBack(was.items, [item]) } : was));
+  }, []);
+
+  /** Sends the delete that was waiting for its toast. A refusal puts the row back. */
+  const commit = useCallback(
+    (id: string, leavingPage = false) => {
+      const waiting = pending.current.get(id);
+      if (!waiting) return;
+      pending.current.delete(id);
+      deleteVisit(id, waiting.personId, leavingPage).catch((error: unknown) => {
+        // Already gone is what was wanted.
+        if (error instanceof ApiError && error.code === "no_such_visit") return;
+        restore(waiting.item, waiting.personId);
+        toast.error(`Not removed from history. ${failureSentence(error)}`);
+      });
+    },
+    [restore, toast],
+  );
+
+  /**
+   * One row out of the list. The server cannot undo a delete, so the request
+   * waits for as long as the toast is up: Undo cancels it and puts the row back.
+   */
+  const removeOne = useCallback(
+    (item: HistoryItem) => {
+      if (personId === null) return;
+      setLoaded((was) => (was ? { ...was, items: was.items.filter((other) => other.id !== item.id) } : was));
+      if (!alive.current) {
+        deleteVisit(item.id, personId, true).catch(() => undefined);
+        return;
+      }
+      const toastId = toast.show("Removed from history", {
+        action: {
+          label: "Undo",
+          onAction: () => {
+            if (!pending.current.delete(item.id)) return;
+            restore(item, personId);
+          },
+        },
+        onClose: (end) => {
+          if (end !== "action") commit(item.id);
+        },
+      });
+      pending.current.set(item.id, { item, personId, toastId });
+    },
+    [personId, toast, commit, restore],
+  );
+
+  // Leaving the screen, the tab or the person: what was waiting is sent at once, and its Undo goes.
+  useEffect(() => {
+    const waiting = pending.current;
+    const flush = () => {
+      for (const [id, { toastId }] of [...waiting]) {
+        commit(id, true);
+        toast.dismiss(toastId);
+      }
+    };
+    alive.current = true;
+    window.addEventListener("pagehide", flush);
+    return () => {
+      alive.current = false;
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [commit, toast, personId]);
+
+  /** Clear day: the visits listed under the day, one delete each, a few at a time. Rows that went are taken out. */
+  async function clearDay(whose: string, title: string, ids: string[]) {
+    const gone: string[] = [];
+    let problem: unknown;
+    for (let at = 0; at < ids.length; at += AT_ONCE) {
+      await Promise.all(
+        ids.slice(at, at + AT_ONCE).map((id) =>
+          deleteVisit(id, whose).then(
+            () => void gone.push(id),
+            (error: unknown) => {
+              if (error instanceof ApiError && error.code === "no_such_visit") gone.push(id);
+              else problem = error;
+            },
+          ),
+        ),
+      );
+    }
+    const went = new Set(gone);
+    setLoaded((was) => (was && was.personId === whose ? { ...was, items: was.items.filter((item) => !went.has(item.id)) } : was));
+    if (gone.length > 0) toast.show(`Cleared ${countOf(gone.length, "visit")} from ${title}`);
+    if (gone.length < ids.length) {
+      toast.error(`${countOf(ids.length - gone.length, "visit")} could not be removed. ${failureSentence(problem)}`);
+    }
+  }
+
+  /** Clear all history: one request, and the list is empty. */
+  async function clearAll(whose: string, name: string) {
+    try {
+      const { deleted } = await clearVisits(whose);
+      // Rows that were waiting for their toast went with the rest.
+      for (const [id, { toastId }] of [...pending.current]) {
+        pending.current.delete(id);
+        toast.dismiss(toastId);
+      }
+      setLoaded((was) => (was && was.personId === whose ? { personId: whose, items: [], nextCursor: null } : was));
+      toast.show(`Cleared ${countOf(deleted, "visit")} from ${name}’s history`);
+    } catch (error) {
+      toast.error(`History was not cleared. ${failureSentence(error)}`);
+    }
+  }
+
+  async function confirmClear() {
+    if (!asking || !person) return;
+    setClearing(true);
+    if (asking.kind === "day") await clearDay(person.id, asking.title, asking.ids);
+    else await clearAll(person.id, person.name);
+    setClearing(false);
+    setAsking(null);
+  }
+
   const shown = useMemo(() => (mine ? filterVisits(mine.items, text, via) : []), [mine, text, via]);
   const groups = useMemo(() => groupByDay(shown, new Date()), [shown]);
   const filtering = text.trim() !== "" || via !== "all";
@@ -331,8 +517,16 @@ export function HistoryScreen() {
             {person ? `every page ${person.name} has opened, newest first` : "nobody is browsing"}
           </span>
         </h1>
-        <span role="status" className="flex-none text-[13px] text-muted tabular-nums">
-          {summary}
+        <span className="flex flex-none items-center gap-3">
+          <span role="status" className="text-[13px] text-muted tabular-nums">
+            {summary}
+          </span>
+          {mine !== null && mine.items.length > 0 && (
+            <button type="button" onClick={() => setAsking({ kind: "all" })} className={`${quietButton} ${quietDanger}`}>
+              <Icon name="trash" size={12} />
+              Clear all history
+            </button>
+          )}
         </span>
       </div>
 
@@ -387,7 +581,7 @@ export function HistoryScreen() {
                       className="group flex h-8 w-full items-baseline justify-between gap-2 border-b border-hairline text-left text-ink"
                     >
                       <span
-                        className={`min-w-0 truncate font-serif text-[16px] leading-8 group-hover:underline ${
+                        className={`min-w-0 truncate font-serif text-[16px] leading-8 m-underline ${
                           at === 0 ? "font-semibold" : "font-medium"
                         }`}
                       >
@@ -451,7 +645,12 @@ export function HistoryScreen() {
             ) : (
               <>
                 {groups.map((group) => (
-                  <Day key={group.key} group={group} />
+                  <Day
+                    key={group.key}
+                    group={group}
+                    onRemove={removeOne}
+                    onClear={(day) => setAsking({ kind: "day", title: day.title, ids: day.items.map((item) => item.id) })}
+                  />
                 ))}
                 {shown.length === 0 && (
                   <EmptyState
@@ -499,6 +698,29 @@ export function HistoryScreen() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={asking !== null}
+        title={
+          asking?.kind === "day" ? (
+            <>Clear {asking.title}?</>
+          ) : (
+            <>Clear all of {person?.name}&rsquo;s history?</>
+          )
+        }
+        confirmLabel={asking?.kind === "day" ? "Clear day" : "Clear all history"}
+        busyLabel="Clearing"
+        busy={clearing}
+        onConfirm={() => void confirmClear()}
+        onCancel={() => setAsking(null)}
+      >
+        {asking?.kind === "day"
+          ? `The ${countOf(asking.ids.length, "visit")} listed under ${asking.title} will be removed from ${person?.name}’s history.`
+          : mine?.nextCursor === null
+            ? `All ${countOf(mine.items.length, "visit")} will be removed from ${person?.name}’s history.`
+            : `Every visit will be removed from ${person?.name}’s history: the ${mine?.items.length ?? 0} listed here and all the older ones not loaded yet.`}{" "}
+        The pages themselves are not touched. This cannot be undone.
+      </ConfirmDialog>
     </div>
   );
 }

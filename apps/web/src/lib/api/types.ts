@@ -23,6 +23,15 @@ export interface SiteSummary {
 export interface Site extends SiteSummary {
   /** Sanitised by the API at publish time. Still untrusted: only SandboxedPage may render it. */
   html: string;
+  /** When the author last saved a change. Null, or absent on an older server, when never changed. */
+  updatedAt?: string | null;
+}
+
+/** What `PUT /sites/:address` takes. `personId` is who is browsing, and must be the author. */
+export interface SiteChanges {
+  title: string;
+  html: string;
+  personId: string;
 }
 
 export interface SnippetSegment {

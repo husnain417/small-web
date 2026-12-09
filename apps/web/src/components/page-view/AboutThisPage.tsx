@@ -6,6 +6,7 @@ import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
 import type { SiteSummary } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useGo } from "@/lib/trail";
+import { PageActions } from "./PageActions";
 
 function Row({ term, children }: { term: string; children: React.ReactNode }) {
   return (
@@ -21,7 +22,7 @@ function Row({ term, children }: { term: string; children: React.ReactNode }) {
  * lives and what else they wrote. All of it comes from the API, not from the
  * page, and is printed as text.
  */
-export function AboutThisPage({ site, moreByAuthor }: { site: SiteSummary; moreByAuthor: SiteSummary[] | null }) {
+export function AboutThisPage({ site, moreByAuthor }: { site: SiteSummary & { updatedAt?: string | null }; moreByAuthor: SiteSummary[] | null }) {
   const go = useGo();
   const router = useRouter();
   return (
@@ -34,10 +35,16 @@ export function AboutThisPage({ site, moreByAuthor }: { site: SiteSummary; moreB
         <Row term="Published">
           <span className="tabular-nums">{formatDate(site.publishedAt)}</span>
         </Row>
+        {site.updatedAt && (
+          <Row term="Changed">
+            <span className="tabular-nums">{formatDate(site.updatedAt)}</span>
+          </Row>
+        )}
         <Row term="Address">
           <span className="font-mono text-[12.5px]">{site.address}</span>
         </Row>
       </dl>
+      <PageActions site={site} place="panel" />
       <div className="mt-3.5 text-[13px] leading-[18px] text-muted">More by {site.author.name}</div>
       {moreByAuthor === null ? (
         <ErrorState

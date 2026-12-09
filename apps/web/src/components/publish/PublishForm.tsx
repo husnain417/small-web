@@ -6,7 +6,9 @@ import { formField, label } from "@/components/frame/styles";
 import { SandboxedPage } from "@/components/page-view/SandboxedPage";
 import { Skeleton, SkeletonLines } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
-import { publishSite, type SiteSummary } from "@/lib/api";
+import { publishSite, updateSite, type Site, type SiteSummary } from "@/lib/api";
+import { noteContentChanged } from "@/lib/content-stamp";
+import { formatDate } from "@/lib/format";
 import { usePerson } from "@/lib/person";
 import { useToast } from "@/lib/toast";
 import { useGo } from "@/lib/trail";
@@ -32,8 +34,21 @@ function useSettled(value: string, delay: number): string {
  * preview on the right draws the HTML in the same sandboxed frame as a
  * published page. The browser checks only what is plain to see; the server
  * decides, and what it refuses is shown under the field it refused.
+ *
+ * With `editing` the same form changes a page that exists: the address and the
+ * author are fixed, the title and the HTML start as they are published, and
+ * the button saves. `EditPage` fetches the page and checks who is browsing.
  */
-export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; initialAddress: string }) {
+export function PublishForm({
+  sites,
+  initialAddress,
+  editing,
+}: {
+  sites: SiteSummary[];
+  initialAddress: string;
+  /** The page being changed, as the server has it now. */
+  editing?: Site;
+}) {
   const { people, person } = usePerson();
   const go = useGo();
   const toast = useToast();
@@ -42,17 +57,21 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
   /** Null until the person picks a name: until then it is whoever is browsing. */
   const [pickedAuthor, setPickedAuthor] = useState<string | null>(null);
   const [address, setAddress] = useState(initialAddress);
-  const [title, setTitle] = useState("");
-  const [html, setHtml] = useState(() => starterHtml(sites[0]?.address));
+  const [title, setTitle] = useState(editing?.title ?? "");
+  const [html, setHtml] = useState(() => editing?.html ?? starterHtml(sites[0]?.address));
   const [problems, setProblems] = useState<PublishProblems | null>(null);
   const [sending, setSending] = useState(false);
   /** Addresses the server said were taken after the list of sites was fetched. */
   const [lost, setLost] = useState<string[]>([]);
   const gutter = useRef<HTMLDivElement>(null);
 
-  const author = people.find((one) => one.id === pickedAuthor) ?? person;
+  const author = editing
+    ? (people.find((one) => one.id === editing.author.id) ?? null)
+    : (people.find((one) => one.id === pickedAuthor) ?? person);
   const note = addressNote(address, [...sites, ...lost.map((taken) => ({ address: taken }))]);
-  const ready = canPublish({ address, title, html, authorId: author?.id ?? null }, note);
+  const ready = editing
+    ? title.trim() !== "" && html.trim() !== "" && person !== null
+    : canPublish({ address, title, html, authorId: author?.id ?? null }, note);
   const previewHtml = useSettled(html, PREVIEW_DELAY_MS);
   const lines = html.split("\n").length;
   const shownAddress = address.trim();
@@ -63,16 +82,26 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || sending || !author) return;
+    // A change is asked for by whoever is browsing, and the server lets only the author through.
+    const signer = editing ? person : author;
+    if (!ready || sending || !signer) return;
     setSending(true);
     setProblems(null);
     try {
-      const site = await publishSite({ address: shownAddress, title, html, authorId: author.id });
-      toast.show(`Published ${site.address}`);
-      // The author opens their own new page: nothing was followed or searched, so it is typed.
+      let site: Site;
+      if (editing) {
+        site = await updateSite(editing.address, { title, html, personId: signer.id });
+        toast.show(`Saved ${site.address}`);
+      } else {
+        site = await publishSite({ address: shownAddress, title, html, authorId: signer.id });
+        toast.show(`Published ${site.address}`);
+      }
+      // Entries of this tab that were drawn before the change ask the server again when returned to.
+      noteContentChanged();
+      // The author opens their own page: nothing was followed or searched, so it is typed.
       go(site.address, { via: "typed" });
     } catch (error) {
-      const found = publishProblems(error);
+      const found = publishProblems(error, editing ? "saved" : "published");
       setProblems(found);
       if (found.fields.address?.startsWith("A page already lives here")) {
         setLost((was) => [...was, shownAddress.toLowerCase()]);
@@ -90,25 +119,29 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
       <form
         onSubmit={submit}
         noValidate
-        aria-label="A new page"
+        aria-label={editing ? "Edit page" : "A new page"}
         className="flex w-[600px] flex-none flex-col gap-[11px] overflow-y-auto border-r border-rule px-7 py-4"
       >
         <div className="flex items-baseline justify-between border-b-2 border-ink pb-1.5">
-          <h1 className="font-serif text-[26px] leading-[30px] font-medium tracking-[-0.01em]">A new page</h1>
-          <span className="text-[13px] text-muted">Draft, not yet published</span>
+          <h1 className="font-serif text-[26px] leading-[30px] font-medium tracking-[-0.01em]">
+            {editing ? "Edit page" : "A new page"}
+          </h1>
+          <span className="text-[13px] text-muted">
+            {editing ? `Published ${formatDate(editing.publishedAt)}, changes go live when saved` : "Draft, not yet published"}
+          </span>
         </div>
 
         <div>
           <div className="flex gap-4">
             <div className="flex w-[136px] flex-none flex-col gap-1">
               <label htmlFor={`${ids}-author`} className={fieldLabel}>
-                Publishing as
+                {editing ? "Written by" : "Publishing as"}
               </label>
               <div className={`${formField} relative h-9`}>
                 <select
                   id={`${ids}-author`}
                   value={author?.id ?? ""}
-                  disabled={people.length === 0}
+                  disabled={people.length === 0 || editing !== undefined}
                   aria-invalid={problems?.fields.author ? true : undefined}
                   aria-describedby={`${ids}-author-help`}
                   onChange={(event) => {
@@ -118,16 +151,17 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
                     clear("author");
                     toast.show(`Publishing as ${next.name}`);
                   }}
-                  className="h-full w-full cursor-pointer appearance-none rounded-md bg-transparent pr-8 pl-2.5 text-[15px] font-semibold text-ink"
+                  className="h-full w-full cursor-pointer appearance-none rounded-md bg-transparent pr-8 pl-2.5 text-[15px] font-semibold text-ink disabled:cursor-default disabled:opacity-100"
                 >
                   {people.length === 0 && <option value="">nobody</option>}
+                  {editing && !author && <option value="">{editing.author.name}</option>}
                   {people.map((one) => (
                     <option key={one.id} value={one.id}>
                       {one.name}
                     </option>
                   ))}
                 </select>
-                <Icon name="chevron" size={14} className="pointer-events-none absolute top-[10px] right-2.5" />
+                {!editing && <Icon name="chevron" size={14} className="pointer-events-none absolute top-[10px] right-2.5" />}
               </div>
             </div>
 
@@ -135,15 +169,16 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
               <label htmlFor={`${ids}-address`} className={fieldLabel}>
                 Address
               </label>
-              <div className={`${formField} flex h-9 items-center gap-2.5 px-2.5`}>
+              <div className={`${formField} flex h-9 items-center gap-2.5 px-2.5 ${editing ? "bg-strip" : ""}`}>
                 <input
                   id={`${ids}-address`}
                   value={address}
+                  readOnly={editing !== undefined}
                   onChange={(event) => {
                     setAddress(event.target.value);
                     clear("address");
                   }}
-                  aria-invalid={addressProblem || note.state === "taken" || note.state === "wrong" ? true : undefined}
+                  aria-invalid={!editing && (addressProblem || note.state === "taken" || note.state === "wrong") ? true : undefined}
                   aria-describedby={`${ids}-address-note ${ids}-address-problem`}
                   placeholder="such as kelp.zz"
                   autoComplete="off"
@@ -155,10 +190,13 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
                 <span
                   id={`${ids}-address-note`}
                   role="status"
-                  className={`flex flex-none items-center gap-[5px] text-[13px] font-medium whitespace-nowrap ${noteTone}`}
+                  className={`flex flex-none items-center gap-[5px] text-[13px] font-medium whitespace-nowrap ${editing ? "text-muted" : noteTone}`}
                 >
-                  {note.state === "available" && <Icon name="check" size={14} strokeWidth={1.6} />}
-                  {note.message}
+                  {/* Keyed by the state, so the mark is drawn in each time the address becomes free. */}
+                  {!editing && note.state === "available" && (
+                    <Icon key="free" name="check" size={14} strokeWidth={1.6} className="m-draw" />
+                  )}
+                  {editing ? "Locked" : note.message}
                 </span>
               </div>
             </div>
@@ -172,7 +210,9 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
             </p>
           )}
           <p id={`${ids}-author-help`} className="mt-1 text-[12.5px] leading-[17px] text-muted">
-            Defaults to who is browsing; change it to publish as someone else.
+            {editing
+              ? "An address cannot change, and neither can the author. To move a page, publish it at a new address and delete this one."
+              : "Defaults to who is browsing; change it to publish as someone else."}
           </p>
         </div>
 
@@ -259,15 +299,25 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
             type="submit"
             disabled={!ready || sending}
             aria-busy={sending ? true : undefined}
-            className="flex h-10 max-w-[300px] flex-none items-center gap-2 rounded-md bg-accent px-[18px] text-[15px] font-semibold text-white hover:bg-accent-dark disabled:bg-disabled"
+            className="m-colors m-press flex h-10 max-w-[300px] flex-none items-center gap-2 rounded-md bg-accent px-[18px] text-[15px] font-semibold text-white hover:bg-accent-dark disabled:bg-disabled"
           >
-            {sending ? <Spinner className="h-4 w-4" /> : <Icon name="publish" />}
+            {sending ? <Spinner className="h-4 w-4" /> : <Icon name={editing ? "check" : "publish"} />}
             <span className="truncate">
-              {sending ? "Publishing" : note.state === "available" ? `Publish at ${shownAddress}` : "Publish"}
+              {editing
+                ? sending
+                  ? "Saving"
+                  : "Save changes"
+                : sending
+                  ? "Publishing"
+                  : note.state === "available"
+                    ? `Publish at ${shownAddress}`
+                    : "Publish"}
             </span>
           </button>
           <p className="text-[13px] leading-[18px] text-muted">
-            {author
+            {editing
+              ? `Readers of ${editing.address} see the change at once.`
+              : author
               ? `It goes live at once, signed ${author.name}, and joins Newly published on the home page.`
               : "Nobody is here to sign it, so it cannot be published."}
           </p>
@@ -288,7 +338,7 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
             </span>
             {author && <span>by {author.name}</span>}
             <span aria-hidden="true" className="h-3 w-px flex-none bg-field" />
-            <span>not yet published</span>
+            <span>{editing ? "changes not yet saved" : "not yet published"}</span>
             <span className="ml-auto text-[10px] font-semibold tracking-[0.09em] uppercase">Author&rsquo;s page, sandboxed</span>
           </div>
           <div className="min-h-0 flex-1">

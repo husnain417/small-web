@@ -40,7 +40,7 @@ export function NowhereMentions({
             <button
               type="button"
               onClick={() => go(result.address, { via: "search", query: word })}
-              className="block w-full text-left font-serif text-[21px] leading-7 font-medium text-ink hover:underline"
+              className="block w-full text-left font-serif text-[21px] leading-7 font-medium text-ink m-underline"
             >
               {result.title}
             </button>

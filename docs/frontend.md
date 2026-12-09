@@ -8,7 +8,7 @@ Next.js App Router in `apps/web`. Decisions and their reasons are in `decisions.
 apps/web/src/
   app/
     layout.tsx            fonts, people, PersonProvider, Toolbar
-    globals.css           design tokens (Tailwind v4 @theme), base styles
+    globals.css           design tokens (Tailwind v4 @theme), the motion classes (m-*), base styles
     page.tsx              Home
     b/[address]/page.tsx  a page, or Nowhere
     search/page.tsx       Search
@@ -25,6 +25,7 @@ apps/web/src/
       Icon, styles        the icon set and the shared class lists
       use-entry-scroll    keeps a screen's scroll offset with its history entry
     ui/                   Skeleton, Spinner, EmptyState: the loading, empty and error pieces
+                          ConfirmDialog: the question before something is removed (native <dialog>)
     common/
       Snippet             a search snippet from the API's segments, matches in <mark>; tidySnippet
     home/
@@ -34,10 +35,11 @@ apps/web/src/
       SearchScreen        results, "Pages without this word", the snapshot for a return
       match-place         "In the title and the text" or "In the text" (pure)
     history/
-      HistoryScreen       the list, paging, the filter, the chips, jump to a day
-      history-model       filtering, grouping by day, arrival wording, bringing a kept list up to date (pure)
+      HistoryScreen       the list, paging, the filter, the chips, jump to a day, remove with Undo, clear day, clear all
+      history-model       filtering, grouping by day, arrival wording, bringing a kept list up to date, putting a row back (pure)
     publish/
-      PublishForm         the form and the live preview
+      PublishForm         the form and the live preview; with `editing` it changes a page that exists
+      EditPage            /publish?edit=: fetches the page, checks who is browsing, then the form
       publish-model       the address note, when Publish is offered, API errors by field (pure)
     page-view/
       SandboxedPage       THE containment boundary (iframe, sandbox, policy, link listener)
@@ -46,6 +48,7 @@ apps/web/src/
       Nowhere             the page for an address with nothing at it
       NowhereMentions     "Pages that mention ...", on the right of Nowhere when a page does
       AboutThisPage       trail panel section for a page
+      PageActions         Edit page and Delete page, for the author only (strip and panel)
   lib/
     api/                  the one typed API client: client.ts, types.ts
     trail/
@@ -58,6 +61,7 @@ apps/web/src/
       hooks.ts            useTrail, useGo, useStopArrival, useEntryData
     person/               who is browsing: PersonProvider, usePerson
     toast/                ToastProvider and useToast
+    content-stamp.ts      counts this tab's publishes, saves and deletes, so Back never shows a stale copy
     local-storage.ts      useStoredValue
     format.ts             dates, times, day names, counts
   e2e/                    Playwright tests (see "Tests")
@@ -70,7 +74,7 @@ Rules: no `fetch` outside `lib/api`. No colour, font or shadow literal outside `
 
 ### A screen: `Screen`
 
-Every page renders exactly one `Screen` (`components/frame/Screen.tsx`). It draws the strip and the trail panel, names the stop on the trail and records the visit when the stop is an address.
+Every page renders exactly one `Screen` (`components/frame/Screen.tsx`). It draws the strip and the trail panel (on every screen; `TrailPanelPlace` slides it in and out), names the stop on the trail and records the visit when the stop is an address.
 
 ```tsx
 <Screen
@@ -78,6 +82,7 @@ Every page renders exactly one `Screen` (`components/frame/Screen.tsx`). It draw
   facts={["set by the browser", "every word of every page, titles included"]}
   name="..."      // optional: strip title when it is not stop.title
   panel={...}     // optional: extra sections under the trail in the trail panel
+  actions={...}   // optional: small buttons at the right end of the strip (PageActions)
 >
   ...the page...
 </Screen>
@@ -145,19 +150,43 @@ snapshot.write({ ... });                      // whenever there is something to 
 
 ```tsx
 const toast = useToast();
-toast.show("Published rye-starter.zz");            // something changed
-toast.error("Not published: a page already lives here");
+toast.show("Published rye-starter.zz");            // something changed (5 s)
+toast.error("Not published: a page already lives here");   // something failed (8 s, role="alert")
+toast.info("...");                                 // neither
 toast.errorOnce("visit-not-recorded", "...");      // shown once until clearOnce(key)
+
+const id = toast.show("Removed from history", {
+  action: { label: "Undo", onAction: putTheRowBack },
+  onClose: (end) => { if (end !== "action") sendTheDelete(); },   // "action" | "expired" | "dismissed"
+});
+toast.dismiss(id);                                 // close it early; onClose gets "dismissed"
 ```
 
-One `ToastProvider` in the root layout draws them at the bottom right. Without a provider (a component test) the calls do nothing.
+One `ToastProvider` in the root layout draws them at the bottom right, three at most. Without a provider (a component test) the calls do nothing and return 0.
+
+### Asking first: `ConfirmDialog`
+
+```tsx
+<ConfirmDialog open={asking} title={<>Delete {address}?</>} confirmLabel="Delete page" busyLabel="Deleting"
+  busy={busy} onConfirm={remove} onCancel={() => setAsking(false)}>
+  The page will be gone for everyone. ...
+</ConfirmDialog>
+```
+
+`components/ui/ConfirmDialog.tsx`. Render it always and switch `open`: it calls `showModal()` and `close()` on a native `<dialog>`, so focus is trapped and returned by the browser and Escape cancels. While `busy`, Escape and both buttons do nothing. Used by Delete page, Clear day and Clear all history.
+
+### Motion
+
+Use the classes in `globals.css`, not durations of your own: `m-colors` (hover and state changes), `m-press`, `m-underline` (a title that underlines on hover, also under a `.group`), `m-rise` with `style={stagger(n)}` from `frame/styles` for rows that arrive one after another, `m-fade`, `m-drop`. All of them are still under `prefers-reduced-motion: reduce`. JS that animates (the history row closing up) must check the same media query.
 
 ## Screens
 
 - **Home** (`/`). The server fetches `GET /sites` once. The field is the `Omnibox` in its home size; while its list is open the three lists under it are hidden. "Pick up where you left off" is fetched in the browser for whoever is browsing (`GET /visits?limit=4`) and again when the person changes.
 - **Search** (`/search?q=`). The page passes the trimmed `q`; `SearchScreen` fetches `GET /search` and `GET /sites` in the browser and keeps both with the history entry (`useEntryData` name `search-results`). A return to the entry draws from what was kept.
-- **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`); on a return it is drawn from there, then the newest page is fetched and merged in (`withLatest`).
+- **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`); on a return it is drawn from there, then the newest page is fetched and merged in (`withLatest`). Remove on a row holds its `DELETE /visits/:id` back until the toast with Undo ends (sent at once on leaving); Clear day deletes the listed rows of the day by id; Clear all history is `DELETE /visits?personId=`.
 - **Publish** (`/publish`, `?address=` prefills). The preview is `SandboxedPage`, the same component as the page view. API errors are mapped to fields in `publish-model.ts`.
+- **Edit** (`/publish?edit=<address>`). `EditPage` fetches `GET /sites/:address` in the browser (loading, failed, gone, not the author) and renders `PublishForm` with `editing`: address and author locked, "Save changes" sends `PUT /sites/:address` as whoever is browsing, then `go()` to the page.
+- **A page** (`/b/<address>`). `PageActions` offers Edit page and Delete page to the author. Delete sends `DELETE /sites/:address`, then `router.refresh()` draws Nowhere in place.
 - **Nowhere**. The page fetches `GET /search?q=<first label>` and, when there are results, `GET /sites` for the author names. With no results `Nowhere` gets `mentions={null}` and draws one column.
 
 ## Loading, empty and error states

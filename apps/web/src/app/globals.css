@@ -52,14 +52,12 @@
   --color-chosen: #f0e8da; /* the highlighted suggestion */
   --color-white: #ffffff; /* text on the accent button */
 
-  /* A toast slides up as it appears. Only used behind motion-safe. */
-  --animate-toast-in: toast-in 160ms ease-out;
-  @keyframes toast-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
+  /* Toasts: dark ink on the light page, with one edge colour per kind. */
+  --color-toast-done: #b7c9a3; /* sage: something changed */
+  --color-toast-error: #e6a08c; /* the accent, lightened to read on ink */
+  --color-toast-info: #d3cbbb;
+  --shadow-toast: 0 2px 0 rgb(35 32 27 / 0.25), 0 18px 44px rgb(35 32 27 / 0.34);
+  --shadow-dialog: 0 1px 0 #e4ddcf, 0 24px 60px rgb(35 32 27 / 0.28);
 
   /* Loading states (components/ui). A skeleton waits 150 ms before it shows, so fast answers never flash one. */
   --animate-appear: appear 1ms linear 150ms both;
@@ -90,7 +88,187 @@
   }
 }
 
+/*
+ * Motion. Three durations and one curve, used by every transition and
+ * animation of ours. Everything that moves is declared inside the
+ * `no-preference` block below, so under `prefers-reduced-motion: reduce`
+ * nothing moves: states simply change.
+ */
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --motion-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
 @layer components {
+  /* An underline that is always there and only takes colour on hover, so it can fade in. */
+  .m-underline {
+    text-decoration-line: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 4px;
+  }
+  .m-underline:hover,
+  .group:hover .m-underline {
+    text-decoration-color: currentColor;
+    text-underline-offset: 2px;
+  }
+
+  /* The trail panel's place: as wide as the panel when open, nothing when closed. */
+  .m-panel {
+    width: 288px;
+    flex: none;
+    overflow: hidden;
+  }
+  .m-panel[data-open="false"] {
+    width: 0;
+    opacity: 0;
+  }
+
+  /* A toast's lifetime bar. It only shows where motion is allowed. */
+  .m-drain {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .m-colors {
+      transition:
+        background-color var(--motion-fast) var(--motion-ease),
+        border-color var(--motion-fast) var(--motion-ease),
+        color var(--motion-fast) var(--motion-ease),
+        box-shadow var(--motion-fast) var(--motion-ease),
+        opacity var(--motion-fast) var(--motion-ease);
+    }
+    .m-press:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+    .m-underline {
+      transition:
+        text-decoration-color var(--motion-fast) var(--motion-ease),
+        text-underline-offset var(--motion-fast) var(--motion-ease);
+    }
+
+    /* Back, Forward and Home lean a pixel or two the way they lead. */
+    .m-nudge-left svg,
+    .m-nudge-right svg,
+    .m-nudge-up svg {
+      transition: transform var(--motion-fast) var(--motion-ease);
+    }
+    .m-nudge-left:hover svg {
+      transform: translateX(-2px);
+    }
+    .m-nudge-right:hover svg {
+      transform: translateX(2px);
+    }
+    .m-nudge-up:hover svg {
+      transform: translateY(-1px);
+    }
+
+    .m-panel {
+      transition:
+        width var(--motion-slow) var(--motion-ease),
+        opacity var(--motion-slow) var(--motion-ease);
+    }
+
+    /* A new screen: a quick fade, opacity only, so nothing shifts and nothing waits. */
+    .m-page {
+      animation: m-fade 150ms var(--motion-ease);
+    }
+    .m-fade {
+      animation: m-fade var(--motion-base) var(--motion-ease);
+    }
+    /* The suggestion list drops in a few pixels. */
+    .m-drop {
+      animation: m-drop var(--motion-fast) var(--motion-ease);
+    }
+    /* Rows and columns arrive one after another: 30 ms apart, the seventh and later together, done within 300 ms. */
+    .m-rise {
+      animation: m-rise var(--motion-fast) var(--motion-ease) backwards;
+      animation-delay: calc(min(var(--i, 0), 6) * 30ms);
+    }
+    /* The trail counter when its number changes. */
+    .m-tick {
+      display: inline-block;
+      animation: m-rise var(--motion-base) var(--motion-ease);
+    }
+    /* "You are here" arriving on a stop. */
+    .m-here {
+      animation: m-here var(--motion-slow) var(--motion-ease);
+    }
+    /* A check mark drawn in. */
+    .m-draw path {
+      stroke-dasharray: 16;
+      animation: m-draw var(--motion-slow) var(--motion-ease) backwards;
+    }
+    .m-dialog[open] {
+      animation: m-rise var(--motion-base) var(--motion-ease);
+    }
+    .m-dialog[open]::backdrop {
+      animation: m-fade var(--motion-base) var(--motion-ease);
+    }
+
+    .m-toast {
+      animation: m-toast-in 200ms var(--motion-ease);
+    }
+    .m-toast[data-leaving="true"] {
+      animation: m-toast-out 150ms var(--motion-ease) forwards;
+    }
+    .m-drain {
+      display: block;
+      transform-origin: left;
+      animation: m-drain linear both;
+    }
+  }
+
+  @keyframes m-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes m-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+  @keyframes m-rise {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes m-here {
+    from {
+      background-color: transparent;
+      box-shadow: inset 3px 0 0 transparent;
+    }
+  }
+  @keyframes m-draw {
+    from {
+      stroke-dashoffset: 16;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes m-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+  @keyframes m-toast-out {
+    to {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  @keyframes m-drain {
+    to {
+      transform: scaleX(0);
+    }
+  }
+
   /* A skeleton bar's surface: a quiet block, with a soft light crossing it when motion is allowed. */
   .skeleton {
     background-color: var(--color-hairline);

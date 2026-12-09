@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Snippet } from "@/components/common/Snippet";
-import { label, matchMark, tag } from "@/components/frame/styles";
+import { label, matchMark, stagger, tag } from "@/components/frame/styles";
 import { useEntryScroll } from "@/components/frame/use-entry-scroll";
 import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
 import { Loading, Skeleton } from "@/components/ui/Skeleton";
@@ -68,14 +68,14 @@ function Results({ snapshot }: { snapshot: SearchSnapshot }) {
       ) : (
         <ol aria-label="Results">
           {results.map((result, at) => (
-            <li key={result.address} className="flex gap-3.5 border-b border-hairline pt-3 pb-[11px] last:border-ink">
+            <li key={result.address} style={stagger(at)} className="m-rise flex gap-3.5 border-b border-hairline pt-3 pb-[11px] last:border-ink">
               <span className="w-[22px] flex-none pt-1.5 text-[13px] text-muted tabular-nums">{at + 1}</span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-3 whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => go(result.address, { via: "search", query })}
-                    className="min-w-0 truncate text-left font-serif text-[21px] leading-7 font-medium text-ink hover:underline"
+                    className="min-w-0 truncate text-left font-serif text-[21px] leading-7 font-medium text-ink m-underline"
                   >
                     <Title title={result.title} query={query} />
                   </button>
@@ -109,7 +109,7 @@ function Results({ snapshot }: { snapshot: SearchSnapshot }) {
                   onClick={() => go(site.address, { via: "typed" })}
                   className="group flex h-[27px] w-full items-baseline justify-between gap-3 text-left whitespace-nowrap"
                 >
-                  <span className="min-w-0 truncate font-serif text-[15px] leading-[27px] group-hover:underline">{site.title}</span>
+                  <span className="min-w-0 truncate font-serif text-[15px] leading-[27px] m-underline">{site.title}</span>
                   <span className="flex-none font-mono text-[12.5px] leading-[27px]">{site.address}</span>
                 </button>
               </li>

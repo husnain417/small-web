@@ -122,3 +122,14 @@ describe("starterHtml", () => {
     expect(starterHtml("tidepool.zz").split("\n").length).toBeLessThanOrEqual(15);
   });
 });
+
+describe("publishProblems for a saved change", () => {
+  it("says who may change a page, and speaks of saving", () => {
+    const refused = publishProblems(new ApiError({ status: 403, code: "not_author", message: "Only the author may change this page." }), "saved");
+    expect(refused.summary).toBe("Not saved: only the author can change this page");
+    expect(refused.form).toContain("Only the author");
+    const down = publishProblems(new ApiError({ status: 0, code: "network_error", message: "The Small Web server could not be reached." }), "saved");
+    expect(down.form).toBe("The Small Web server could not be reached. Nothing was saved.");
+    expect(down.summary).toBe("Not saved: the server is out of reach");
+  });
+});

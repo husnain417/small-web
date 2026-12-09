@@ -16,6 +16,7 @@ export function Strip({
   facts,
   arrival,
   position,
+  actions,
 }: {
   /** True for an author's page, false for the browser's own pages. */
   authored: boolean;
@@ -26,6 +27,8 @@ export function Strip({
   arrival?: ReactNode;
   /** "trail 3 of 3", or empty before the trail is known. */
   position?: string;
+  /** Small quiet buttons at the right end, for what the person may do to this page. */
+  actions?: ReactNode;
 }) {
   return (
     <div className="relative z-10 flex h-8 flex-none items-center gap-2.5 border-b border-rule bg-strip px-5 text-[13px] whitespace-nowrap text-muted shadow-strip">
@@ -54,13 +57,17 @@ export function Strip({
         )}
         {position && (
           <>
-            <span className="tabular-nums">{position}</span>
+            {/* Keyed by its text, so the counter ticks when the number changes. */}
+            <span key={position} className="m-tick tabular-nums">
+              {position}
+            </span>
             <Divider />
           </>
         )}
         <span className={label}>
           {authored ? "Author’s page, sandboxed" : "Not an author’s page"}
         </span>
+        {actions}
       </span>
     </div>
   );

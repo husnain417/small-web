@@ -70,7 +70,7 @@ export function PageView({ address, title, html }: { address: string; title: str
           <PageSkeleton />
         </Loading>
       )}
-      <div className={drawn ? "h-full" : "h-full opacity-0"}>
+      <div className={drawn ? "m-colors h-full" : "h-full opacity-0"}>
         <SandboxedPage
           html={html}
           title={title}

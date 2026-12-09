@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { VIA_ICON, VIA_WORD } from "@/components/frame/arrival-words";
 import { Icon } from "@/components/frame/Icon";
 import { Omnibox } from "@/components/frame/Omnibox";
-import { label, listTitle, textLink } from "@/components/frame/styles";
+import { label, listTitle, stagger, textLink } from "@/components/frame/styles";
 import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
 import { Loading, Skeleton } from "@/components/ui/Skeleton";
 import { getVisits, type HistoryItem, type SiteSummary } from "@/lib/api";
@@ -92,13 +92,13 @@ function PickUp() {
     body = (
       <>
         <ul>
-          {recent.items.map((visit) => (
-            <li key={visit.id} className={item}>
+          {recent.items.map((visit, at) => (
+            <li key={visit.id} style={stagger(at)} className={`m-rise ${item}`}>
               <button type="button" onClick={() => go(visit.address, { via: "history" })} className={`${row} group`}>
                 {visit.exists ? (
-                  <span className={`block truncate group-hover:underline ${listTitle}`}>{visit.title ?? visit.address}</span>
+                  <span className={`block truncate m-underline ${listTitle}`}>{visit.title ?? visit.address}</span>
                 ) : (
-                  <span className="block truncate font-serif text-[17px] leading-[22px] italic group-hover:underline">
+                  <span className="block truncate font-serif text-[17px] leading-[22px] italic m-underline">
                     Nothing at this address
                   </span>
                 )}
@@ -120,7 +120,7 @@ function PickUp() {
   }
 
   return (
-    <section className="pt-4 pr-7">
+    <section style={stagger(0)} className="m-rise pt-4 pr-7">
       <h2 className={heading}>
         Pick up where you left off
         <Link href="/history" prefetch={false} className={`${textLink} text-[13px] font-normal tracking-normal normal-case`}>
@@ -162,12 +162,12 @@ export function Home({ sites }: { sites: SiteSummary[] }) {
       <Omnibox size="home" sites={sites} onOpenChange={setListOpen} className="mt-6 w-[640px] max-w-full flex-none" />
 
       <div className="mt-3.5 flex items-center gap-4 text-[14px] leading-[22px]">
-        <button type="button" onClick={wander} className="flex items-center gap-1.5 text-ink hover:underline">
+        <button type="button" onClick={wander} className="flex items-center gap-1.5 text-ink m-underline">
           <Icon name="compass" size={15} />
           Wander to a random page
         </button>
         <span aria-hidden="true" className="h-3.5 w-px bg-field" />
-        <Link href="/publish" prefetch={false} className="flex items-center gap-1.5 text-ink hover:underline">
+        <Link href="/publish" prefetch={false} className="flex items-center gap-1.5 text-ink m-underline">
           <Icon name="publish" size={15} />
           Publish a page
         </Link>
@@ -181,16 +181,16 @@ export function Home({ sites }: { sites: SiteSummary[] }) {
       >
         <PickUp />
 
-        <section className="border-l border-rule px-7 pt-4">
+        <section style={stagger(1)} className="m-rise border-l border-rule px-7 pt-4">
           <h2 className={heading}>Newly published</h2>
           {sites.length === 0 ? (
             <EmptyState size="line" title="Nothing has been published yet." />
           ) : (
             <ul>
-              {sites.slice(0, NEWEST).map((site) => (
-                <li key={site.address} className={item}>
+              {sites.slice(0, NEWEST).map((site, at) => (
+                <li key={site.address} style={stagger(at + 1)} className={`m-rise ${item}`}>
                   <button type="button" onClick={() => go(site.address, { via: "typed" })} className={`${row} group`}>
-                    <span className={`block truncate group-hover:underline ${listTitle}`}>{site.title}</span>
+                    <span className={`block truncate m-underline ${listTitle}`}>{site.title}</span>
                     <span className={`flex justify-between gap-3 ${note}`}>
                       <span className="min-w-0 truncate font-mono text-[12px]">{site.address}</span>
                       <span className="flex-none">by {site.author.name}</span>
@@ -202,14 +202,14 @@ export function Home({ sites }: { sites: SiteSummary[] }) {
           )}
         </section>
 
-        <section className="border-l border-rule pt-4 pl-7">
+        <section style={stagger(2)} className="m-rise border-l border-rule pt-4 pl-7">
           <h2 className={heading}>Who writes here</h2>
           {people.length === 0 ? (
             <EmptyState size="line" title="Nobody has a name here yet." />
           ) : (
             <ul>
-              {writers(people, sites).map(({ person, addresses, count }) => (
-                <li key={person.id} className={`${item} py-[9px]`}>
+              {writers(people, sites).map(({ person, addresses, count }, at) => (
+                <li key={person.id} style={stagger(at + 2)} className={`m-rise ${item} py-[9px]`}>
                   <div className="flex items-baseline justify-between gap-3">
                     <span
                       className={
@@ -229,7 +229,7 @@ export function Home({ sites }: { sites: SiteSummary[] }) {
                       {addresses.map((address, at) => (
                         <span key={address}>
                           {at > 0 && ", "}
-                          <button type="button" onClick={() => go(address, { via: "typed" })} className="hover:text-ink hover:underline">
+                          <button type="button" onClick={() => go(address, { via: "typed" })} className="m-colors m-underline hover:text-ink">
                             {address}
                           </button>
                         </span>

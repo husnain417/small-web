@@ -6,7 +6,7 @@ import { Icon, type IconName } from "@/components/frame/Icon";
 import { searchPath, useTrail, type TrailStop } from "@/lib/trail";
 
 const rowClass =
-  "flex h-[52px] w-full items-center gap-3.5 border-b border-hairline text-left whitespace-nowrap text-ink hover:bg-row";
+  "m-colors flex h-[52px] w-full items-center gap-3.5 border-b border-hairline text-left whitespace-nowrap text-ink hover:bg-row";
 
 function ActionRow({ icon, note, children }: { icon: IconName; note: ReactNode; children: ReactNode }) {
   return (
@@ -27,7 +27,7 @@ function CameFrom({ stop, before, onBack }: { stop: TrailStop; before: TrailStop
       <>
         You came here by a link in{" "}
         {source ? (
-          <button type="button" onClick={onBack} className="text-accent underline hover:text-accent-dark">
+          <button type="button" onClick={onBack} className="m-colors text-accent underline hover:text-accent-dark">
             {source.title}
           </button>
         ) : (

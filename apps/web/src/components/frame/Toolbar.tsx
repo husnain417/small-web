@@ -40,7 +40,7 @@ function StepButton({
       disabled={!enabled}
       aria-label={enabled && target ? `${name} to ${target}` : name}
       onClick={onClick}
-      className={enabled ? toolButton : toolButtonDisabled}
+      className={enabled ? `${toolButton} ${name === "Back" ? "m-nudge-left" : "m-nudge-right"}` : toolButtonDisabled}
     >
       <Icon name={icon} size={18} />
     </button>
@@ -68,17 +68,8 @@ function TrailToggle() {
     <button
       type="button"
       aria-pressed={panel.open}
-      aria-disabled={!panel.available}
-      title={
-        panel.available
-          ? panel.open
-            ? "Hide your trail"
-            : "Show your trail"
-          : "Your trail shows beside pages and search results"
-      }
-      onClick={() => {
-        if (panel.available) panel.toggle();
-      }}
+      title={panel.open ? "Hide your trail" : "Show your trail"}
+      onClick={panel.toggle}
       className={`${toolLink} ${panel.open ? toolLinkOn : toolLinkOff}`}
     >
       <Icon name="trail" />
@@ -128,7 +119,7 @@ export function Toolbar() {
         aria-label="Home"
         title="Home"
         aria-current={pathname === "/" ? "page" : undefined}
-        className={toolButton}
+        className={`${toolButton} m-nudge-up`}
       >
         <Icon name="home" size={18} />
       </Link>

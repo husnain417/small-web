@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Loading, Skeleton, SkeletonLines } from "@/components/ui/Skeleton";
+import { TrailPanelPlace } from "./Screen";
 import { Strip } from "./Strip";
 import { useTrailPanel } from "./trail-panel-state";
 
@@ -9,7 +10,7 @@ import { useTrailPanel } from "./trail-panel-state";
  * What a route shows under the toolbar while the server puts the page together
  * (each route's `loading.tsx`). It has the measures of `Screen`: the strip, in
  * a neutral state, the content area with the route's skeleton, and the trail
- * panel's place where the route has one. It is not a stop and records nothing.
+ * panel's place. It is not a stop and records nothing.
  */
 export function RouteLoading({ children }: { children: ReactNode }) {
   const trailPanel = useTrailPanel();
@@ -22,7 +23,7 @@ export function RouteLoading({ children }: { children: ReactNode }) {
             {children}
           </Loading>
         </main>
-        {trailPanel.open && (
+        <TrailPanelPlace open={trailPanel.open}>
           <aside
             aria-label="Your trail"
             aria-busy="true"
@@ -37,7 +38,7 @@ export function RouteLoading({ children }: { children: ReactNode }) {
               </div>
             </div>
           </aside>
-        )}
+        </TrailPanelPlace>
       </div>
     </>
   );

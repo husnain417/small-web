@@ -5,6 +5,7 @@ import { Screen } from "@/components/frame/Screen";
 import { AboutThisPage } from "@/components/page-view/AboutThisPage";
 import { Nowhere } from "@/components/page-view/Nowhere";
 import { NowhereMentions } from "@/components/page-view/NowhereMentions";
+import { PageActions } from "@/components/page-view/PageActions";
 import { PageView } from "@/components/page-view/PageView";
 import { getSites, lookupSite, searchSites, type SearchResult, type SiteSummary } from "@/lib/api";
 import { formatDate } from "@/lib/format";
@@ -73,6 +74,7 @@ export default async function AddressPage(props: PageProps<"/b/[address]">) {
         stop={{ kind: "page", address, title: site.title, author: site.author.name }}
         facts={[`by ${site.author.name}`, `published ${formatDate(site.publishedAt)}`]}
         panel={<AboutThisPage site={site} moreByAuthor={await moreBy(site)} />}
+        actions={<PageActions site={{ address, author: site.author }} place="strip" />}
       >
         <PageView address={address} title={site.title} html={site.html} />
       </Screen>

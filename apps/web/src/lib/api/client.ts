@@ -6,6 +6,7 @@ import type {
   SearchResponse,
   Site,
   SiteLookup,
+  SiteChanges,
   SiteSummary,
   SuggestResponse,
   Visit,
@@ -43,6 +44,29 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Why a change was refused, as one sentence for a toast or a line under a
+ * form. A route the server does not have yet answers without a `code`, which
+ * arrives here as `bad_response`.
+ */
+export function failureSentence(error: unknown): string {
+  if (!(error instanceof ApiError)) return "Something went wrong in the browser.";
+  switch (error.code) {
+    case "network_error":
+      return "The server is out of reach.";
+    case "not_author":
+      return "Only the author of a page may do that.";
+    case "no_such_address":
+      return "No page lives at that address any more.";
+    case "no_such_visit":
+      return "That visit is no longer in the history.";
+    case "bad_response":
+      return "The server could not do that.";
+    default:
+      return error.message;
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -70,7 +94,13 @@ function toApiError(status: number, body: unknown): ApiError {
 /** The one place the web app talks to the API. Never cached: every read is live. */
 export async function apiRequest<T>(
   path: string,
-  init?: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal },
+  init?: {
+    method?: "GET" | "POST" | "PUT" | "DELETE";
+    body?: unknown;
+    signal?: AbortSignal;
+    /** Let the request finish after the page is left (a delete sent on the way out). */
+    keepalive?: boolean;
+  },
 ): Promise<T> {
   let response: Response;
   try {
@@ -83,6 +113,7 @@ export async function apiRequest<T>(
       body: init?.body === undefined ? undefined : JSON.stringify(init.body),
       cache: "no-store",
       signal: init?.signal,
+      keepalive: init?.keepalive,
     });
   } catch (cause) {
     // A request the caller gave up on is not a failure of the server.
@@ -101,6 +132,8 @@ export async function apiRequest<T>(
     body = undefined;
   }
   if (!response.ok) throw toApiError(response.status, body);
+  // 204: done, and nothing to say.
+  if (response.status === 204) return undefined as T;
   if (body === undefined) throw toApiError(response.status, undefined);
   return body as T;
 }
@@ -142,6 +175,16 @@ export function publishSite(site: NewSite): Promise<Site> {
   return apiRequest<Site>("/sites", { method: "POST", body: site });
 }
 
+/** Replaces the title and the HTML of a page. Only its author may: `personId` is who is browsing. */
+export function updateSite(address: string, changes: SiteChanges): Promise<Site> {
+  return apiRequest<Site>(`/sites/${encodeURIComponent(address)}`, { method: "PUT", body: changes });
+}
+
+/** Takes a page down. Only its author may. Visits to it stay and show as not found. */
+export function deleteSite(address: string, personId: string): Promise<void> {
+  return apiRequest<void>(`/sites/${encodeURIComponent(address)}${query({ personId })}`, { method: "DELETE" });
+}
+
 export function searchSites(
   q: string,
   signal?: AbortSignal,
@@ -170,4 +213,14 @@ export function getVisits(params: {
   limit?: number;
 }): Promise<HistoryPage> {
   return apiRequest<HistoryPage>(`/visits${query(params)}`);
+}
+
+/** Removes one visit from a person's history. */
+export function deleteVisit(id: string, personId: string, keepalive?: boolean): Promise<void> {
+  return apiRequest<void>(`/visits/${encodeURIComponent(id)}${query({ personId })}`, { method: "DELETE", keepalive });
+}
+
+/** Removes all of a person's history, or one UTC day of it (`day` as YYYY-MM-DD). Says how many visits went. */
+export function clearVisits(personId: string, day?: string): Promise<{ deleted: number }> {
+  return apiRequest<{ deleted: number }>(`/visits${query({ personId, day })}`, { method: "DELETE" });
 }

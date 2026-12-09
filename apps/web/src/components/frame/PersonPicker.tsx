@@ -38,7 +38,7 @@ export function PersonPicker() {
         aria-controls={open ? listId : undefined}
         disabled={people.length === 0}
         onClick={() => setOpen((was) => !was)}
-        className="flex h-[34px] items-center gap-1.5 rounded-md px-2 text-[14px] text-ink hover:bg-hover"
+        className="m-colors m-press flex h-[34px] items-center gap-1.5 rounded-md px-2 text-[14px] text-ink hover:bg-hover"
       >
         <span className="text-[12px] text-muted">Browsing as</span>
         <span className="font-semibold">{person ? person.name : "nobody"}</span>
@@ -49,7 +49,7 @@ export function PersonPicker() {
           id={listId}
           role="listbox"
           aria-label="Browse as"
-          className="absolute top-[38px] right-0 z-20 min-w-[180px] rounded-md border border-field bg-leaf py-1 shadow-popup"
+          className="m-drop absolute top-[38px] right-0 z-20 min-w-[180px] rounded-md border border-field bg-leaf py-1 shadow-popup"
         >
           {people.map((option) => {
             const selected = option.id === person?.id;
@@ -62,7 +62,7 @@ export function PersonPicker() {
                     if (!selected) toast.show(`Now browsing as ${option.name}`);
                     setOpen(false);
                   }}
-                  className={`flex w-full items-baseline justify-between gap-4 px-3 py-1.5 text-left text-[14px] hover:bg-row ${
+                  className={`m-colors flex w-full items-baseline justify-between gap-4 px-3 py-1.5 text-left text-[14px] hover:bg-row ${
                     selected ? "font-semibold shadow-here" : ""
                   }`}
                 >

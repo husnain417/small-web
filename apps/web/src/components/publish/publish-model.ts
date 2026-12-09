@@ -55,30 +55,33 @@ export interface PublishProblems {
 const FIELD_OF: Record<string, PublishField> = { address: "address", title: "title", html: "html", authorId: "author" };
 const FIELD_NAME: Record<PublishField, string> = { address: "The address", title: "The title", html: "The page", author: "The author" };
 
-/** Turns a failed `POST /sites` into messages under the right fields. Nothing typed is touched. */
-export function publishProblems(error: unknown): PublishProblems {
+/**
+ * Turns a failed `POST /sites`, or a failed `PUT /sites/:address` (`what` is then "saved"),
+ * into messages under the right fields. Nothing typed is touched.
+ */
+export function publishProblems(error: unknown, what: "published" | "saved" = "published"): PublishProblems {
   if (!(error instanceof ApiError)) {
-    return { fields: {}, form: "Something went wrong in the browser. Nothing was published.", summary: "Not published" };
+    return { fields: {}, form: `Something went wrong in the browser. Nothing was ${what}.`, summary: `Not ${what}` };
   }
   switch (error.code) {
     case "address_taken":
       return {
         fields: { address: "A page already lives here. Someone published at this address first; choose another." },
-        summary: "Not published: a page already lives here",
+        summary: `Not ${what}: a page already lives here`,
       };
     case "invalid_address":
       return {
         fields: {
           address: `${error.message} Use letters, digits and hyphens, with a dot between the parts, such as kelp.zz.`,
         },
-        summary: "Not published: that is not a valid address",
+        summary: `Not ${what}: that is not a valid address`,
       };
     case "empty_page":
-      return { fields: { html: error.message }, summary: "Not published: nothing is left of the page" };
+      return { fields: { html: error.message }, summary: `Not ${what}: nothing is left of the page` };
     case "no_such_person":
-      return { fields: { author: "That person is no longer here. Choose another name." }, summary: "Not published: no such person" };
+      return { fields: { author: "That person is no longer here. Choose another name." }, summary: `Not ${what}: no such person` };
     case "payload_too_large":
-      return { fields: { html: "The page is too large. A page can be 200 KB at most." }, summary: "Not published: the page is too large" };
+      return { fields: { html: "The page is too large. A page can be 200 KB at most." }, summary: `Not ${what}: the page is too large` };
     case "validation_failed": {
       const fields: Partial<Record<PublishField, string>> = {};
       const loose: string[] = [];
@@ -92,13 +95,23 @@ export function publishProblems(error: unknown): PublishProblems {
       return {
         fields,
         form: first === undefined || loose.length > 0 ? [error.message, ...loose].join(" ") : undefined,
-        summary: `Not published: ${first ? first.replace(/\.$/, "").replace(/^The /, "the ") : "the server refused it"}`,
+        summary: `Not ${what}: ${first ? first.replace(/\.$/, "").replace(/^The /, "the ") : "the server refused it"}`,
       };
     }
+    case "not_author":
+      return {
+        fields: {},
+        form: "Only the author of this page can change it. Browse as the author, then save again.",
+        summary: `Not ${what}: only the author can change this page`,
+      };
+    case "no_such_address":
+      return { fields: {}, form: "This page no longer exists, so there is nothing to change.", summary: `Not ${what}: the page is gone` };
+    case "bad_response":
+      return { fields: {}, form: `The server could not do that. Nothing was ${what}.`, summary: `Not ${what}: the server could not do that` };
     case "network_error":
-      return { fields: {}, form: `${error.message} Nothing was published.`, summary: "Not published: the server is out of reach" };
+      return { fields: {}, form: `${error.message} Nothing was ${what}.`, summary: `Not ${what}: the server is out of reach` };
     default:
-      return { fields: {}, form: `${error.message} Nothing was published.`, summary: "Not published" };
+      return { fields: {}, form: `${error.message} Nothing was ${what}.`, summary: `Not ${what}` };
   }
 }
 

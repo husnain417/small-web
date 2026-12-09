@@ -5,7 +5,7 @@ Each line is a decision made so far, or something knowingly left out.
 ## Domain
 
 - A site is one page of HTML at a unique address, with a title and an author. The HTML is embedded in the site document because there is only ever one page.
-- Publish only. No editing, no revisions, no deleting.
+- Publishing was at first all there was: no editing, no deleting. Both are in now, for the author only (see "Editing and deleting"). Still no revisions: an update replaces the page.
 - A person is a unique name. No sign in, no passwords.
 - "Author" is derived (a person who has sites), not a stored flag, so it cannot drift from the truth.
 - A visit stores the address string, not a site id, so visits to addresses that never existed can be recorded.
@@ -57,7 +57,7 @@ Each line is a decision made so far, or something knowingly left out.
 - Validation happens at the edge with Zod schemas through Nest's `StandardSchemaValidationPipe`. Each schema sits in its feature's service file next to the limits it enforces. Unknown body fields are ignored, so a client cannot set `publishedAt` or `at`.
 - One error shape for everything, `{ statusCode, code, message }` plus `details` or `address` where they apply. A global filter turns Nest's own errors (unknown route, unreadable JSON, body too large) into the same shape. `code` is the stable part.
 - `configureApp` in `common/configure-app.ts` sets the body limit, CORS, the validation pipe and the error filter. `main.ts` and the HTTP tests both call it, so tests run the app as it is served.
-- CORS allows only `WEB_ORIGIN`, as before. A JSON `POST` from that origin passes its preflight.
+- CORS allows only `WEB_ORIGIN`, as before. A JSON `POST` or `PUT` and a `DELETE` from that origin pass their preflight.
 - A malformed address on `GET /sites/:address` is a 404 `no_such_address`, the same as an unknown one. To a browser a malformed address just leads nowhere. The body carries the normalised address so the page can say what was looked for.
 - A malformed address on `POST /sites` is a 400 `invalid_address`, whatever its length: the author needs to be told.
 - Only `application/json` bodies are accepted. A form encoded or plain text body is a 400 `bad_request`. A plain HTML form on any web page can post without a CORS preflight, so reading one would let any site write here.
@@ -65,8 +65,8 @@ Each line is a decision made so far, or something knowingly left out.
 - Titles: tabs and line breaks become spaces, other control characters and null bytes are removed, then the title is trimmed. It must then have at least one visible character and at most 200. Spaces, zero width and other format characters, lone combining marks, and the characters that render blank (Hangul fillers U+115F, U+1160, U+3164, U+FFA0 and the empty Braille pattern U+2800) do not count as visible.
 - Bidi override characters in a title are kept as they are. The front end decides how to show them. Markup in a title is kept as plain text; the front end must print it as text.
 - `GET /people` sorts by name without regard to case.
-- Every `GET` endpoint refuses query parameters it does not know with 400 `validation_failed`, through one shared strict query schema (`common/query.ts`). `/search?Q=tide` is an error instead of a silent empty result.
-- The JSON only rule applies to `POST`, the only method that takes a body. A `GET` is never refused for a stray body or content type.
+- Every `GET`, `PUT` and `DELETE` endpoint refuses query parameters it does not know with 400 `validation_failed`, through one shared strict query schema (`common/query.ts`). `/search?Q=tide` is an error instead of a silent empty result.
+- The JSON only rule applies to `POST` and `PUT`, the methods that take a body. A `GET` or `DELETE` is never refused for a stray body or content type; the body is ignored.
 - An id that is well formed but belongs to nobody is a 400 `no_such_person` on every endpoint, `GET /visits` included, so clients handle one case. A malformed id is a 400 `validation_failed`.
 - The 200 KB limit on HTML counts UTF-8 bytes of what was submitted, before sanitising. The JSON body limit is 1 MB because JSON escaping makes a 200 KB page longer on the wire. Over 200 KB but under 1 MB is a 400, over 1 MB is a 413.
 - HTML with nothing left after sanitising (for example only a `<script>`) is refused with 400 `empty_page` instead of storing an empty page.
@@ -100,6 +100,19 @@ Each line is a decision made so far, or something knowingly left out.
 - The snippet is 120 characters with up to 40 before the first occurrence, less when the query is long so that it fits. It shares the cutting and ellipsis code with the `/search` snippet (`cutSnippet` in `search/snippet.ts`); only what counts as a hit differs: exact characters here, stemmed words there. Occurrences are marked left to right without overlap.
 - While sharing that code, one case changed for both snippets: in a text with no space after the cut (a script written without spaces) the window used to fall back to the start of the text and could grow to the whole page. It now stays where it was cut.
 - MongoDB and JavaScript both fold case one character to one character, but their tables are not guaranteed identical for rare letters. If MongoDB matches a title or address that JavaScript does not, the site is ranked in the last tier with an unmarked snippet instead of being dropped.
+
+## Editing and deleting
+
+- Editing and deleting a page was first left out and is now in: `PUT /sites/:address` and `DELETE /sites/:address`, limited to the page's author. Anyone else gets a 403 `not_author`.
+- There is no sign in, so "the author" means "whoever is browsing as that person". Anyone can pick any person in the picker and send that id. This is a known limit. The author check stops mistakes, it is not security.
+- An update replaces the title and HTML through the same validation, sanitising and text extraction as publishing (one shared code path). The address cannot change. `publishedAt` stays; `updatedAt` is set, and is `null` in the API until the first update. No revisions are kept.
+- The checks run in a fixed order: the fields, then the address (404 `no_such_address`), then the person (400 `no_such_person`), then the author (403 `not_author`).
+- Deleting a page keeps everyone's history of it, other people's included. History is a record of what happened. Those items report `exists: false` and `title: null`, like any address with nothing at it.
+- A deleted address is free again, for anyone. A page published there later is a new site with a new `publishedAt`.
+- History can be deleted per entry (`DELETE /visits/:id`), per day or entirely (`DELETE /visits`, with or without `day`), and only for the given person. `personId` is required on both, so no request clears everyone's history.
+- A visit that does not exist and a visit that belongs to someone else give the same 404 `no_such_visit`, so the answer does not say which. An unknown `personId` gets that 404 too on this one endpoint, for the same reason.
+- `day` is a UTC calendar day in strict `YYYY-MM-DD`, from `00:00:00.000` to `23:59:59.999`. A date that does not exist (`2026-02-30`) is a 400. The front end groups history by its own idea of a day; if that is local time, its day and this one differ near midnight.
+- Clearing an empty history is a 200 with `deleted: 0`. Deleting a single visit twice is a 404 the second time.
 
 ## History
 
@@ -159,7 +172,7 @@ Each line is a decision made so far, or something knowingly left out.
 - Per history entry, in `sessionStorage` under the Navigation API entry key (`smallweb:entry:<key>`): what the stop is (kind, address or query, title, author), how it was first reached (`via`, `from`, the words searched, the text of the link), the scroll offset of the page view, and any named data a screen stores for itself through `useEntryData` (meant for the search results snapshot).
 - `sessionStorage` lasts exactly as long as the tab's history, survives a reload, and is not shared between tabs, which is what a trail needs.
 - Scroll: the offset inside the page's frame is saved while scrolling (at most every 120 ms) and on leaving. On return by Back, Forward, a trail jump or a reload it is put back once the frame has loaded. A fresh navigation has a new entry key, so nothing is stored for it and it starts at the top.
-- The page itself is fetched again on return. Pages cannot be edited, so it is the same page.
+- The page itself is fetched again on return, so an update by its author shows.
 - The strip says "back to this stop" or "forward to this stop" after a traversal. After a reload it goes back to how the stop was first reached.
 - Entries that are neither on the trail nor among the dropped stops are removed from `sessionStorage` on every push.
 
@@ -188,7 +201,7 @@ Each line is a decision made so far, or something knowingly left out.
 ### Differences from the B design, on purpose
 
 - The strip shows a trail position counter ("trail 3 of 3") before the page kind label.
-- The Trail toggle is a labelled button. It is switched on only where the panel shows (pages, Nowhere, search); elsewhere it is inert and says why in its tooltip. The choice is kept in `localStorage` (`smallweb:trail-panel`), on by default.
+- The Trail toggle is a labelled button and works on every screen: Home, a page, Nowhere, Search, History and Publish all have the trail panel at their right. The choice is kept in `localStorage` (`smallweb:trail-panel`), on by default, and so carries from screen to screen. An earlier version showed the panel only beside pages, Nowhere and search and left the button inert elsewhere (the gate was `routeHasTrailPanel` in `trail-panel-state.ts`); on Home that read as a broken button, so the gate is gone. On a screen that is not an author's page the panel has the trail and no "About this page".
 - "Search" everywhere, never "Index".
 - No per site coloured dots. The strip keeps one neutral mark: filled for an author's page, hollow for the browser's own.
 - Divider rules stop where their content stops.
@@ -263,6 +276,7 @@ Each line is a decision made so far, or something knowingly left out.
 - On a return to the History entry the list is drawn at once as it was left (rows, filters, scroll offset), from `sessionStorage`, up to 500 rows. Then the newest page is fetched and the list is brought up to date: visits made since, such as the one made by opening a row, go on top, and rows already listed take the title and "not found" state the server gives now. When the list was scrolled, the offset is moved by the height of what was added, so the row the person was at stays where it was. If the newest page no longer reaches the rows that were kept (more than 50 visits since), the list starts again from that page. If the request fails the list stays as it was left, without a message.
 - While rows continue below the fold, the bottom edge of the list fades into the page background. The fade takes no clicks.
 - Switching the person reloads the list for that person from the top.
+- Removing a visit, clearing a day and clearing everything: see "Deleting history".
 
 ### Publish
 
@@ -272,6 +286,7 @@ Each line is a decision made so far, or something knowingly left out.
 - "Publishing as" defaults to whoever is browsing and follows them until a name is picked. Picking a name does not change who is browsing.
 - The preview is `SandboxedPage`, the same containment as a published page, fed the draft as typed and redrawn a quarter of a second after typing stops. Links in it are cancelled and lead nowhere. It shows the raw draft: the server's sanitiser removes more (images, forms), so those can show in the preview as inert boxes and be gone once published.
 - After publishing, the author is taken to the new page with `via: "typed"`.
+- The same form edits a page that exists: see "Editing and deleting a page".
 - The page a new draft starts with sets its own type (18 pixels, line height 1.6) so the preview reads comfortably. It is the sample author's CSS, like its colours.
 - The editor is a plain `<textarea>` with a line number gutter. Left out: syntax colouring, saving a draft between visits.
 
@@ -283,11 +298,40 @@ Each line is a decision made so far, or something knowingly left out.
 
 ### Toasts
 
-- One provider in the root layout, one `useToast()` hook, no library. A toast is a short line at the bottom right, clear of the link readout at the bottom left.
-- It leaves by itself after 4 seconds, waits while the pointer or keyboard focus is on it, and has a close button. Several stack, oldest on top. The list is an `aria-live="polite"` region. The slide in is behind `prefers-reduced-motion`.
-- A toast is shown when something changed or failed: page published, publish refused (with the reason), now browsing as a name, publishing as a name, wandered to an address, history or search could not be loaded.
+- One provider in the root layout, one `useToast()` hook, no library. Toasts sit at the bottom right with a margin from the corner, clear of the link readout at the bottom left and of the last lines of the trail panel.
+- A toast is made to be noticed: 380 pixels wide, 15 pixel medium text, ink background with paper text (the palette's darkest and lightest), an icon and a coloured left edge for its kind (a check for a change, a triangle for a failure, a dot for a note), a strong shadow and a thin bar that drains over its lifetime. The three edge colours are the only colours added to the palette: they are tints that read on ink.
+- It leaves by itself after 5 seconds, a failure after 8. It waits while the pointer or keyboard focus is on it and then finishes the time it had left. It has a close button. At most three show, newest at the bottom; a fourth makes the oldest leave.
+- Each toast is its own live region: `role="status"` (polite), or `role="alert"` for a failure.
+- A toast may carry one action (a label and a callback) and tells its caller how it ended: the action was taken, its time ran out, or it was dismissed. History's Undo is built on that.
+- A toast is shown when something changed or failed: page published, change saved, page deleted, a visit removed, a day or all history cleared, each of those refused (with the reason), now browsing as a name, publishing as a name, wandered to an address, history or search could not be loaded.
 - A visit that cannot be recorded is said once, not once per page, until a visit is recorded again. The same for "the server did not answer".
 - Typing, navigating and opening pages do not toast.
+
+### Editing and deleting a page
+
+- The author of a page can change its title and HTML and can delete it. "Edit page" and "Delete page" are at the right end of the strip and under "About this page". Everyone else sees neither and reads "Only <author> can edit or delete this page."
+- The honest limit: there is no sign-in. "The author" is whoever is browsing as that person, and anyone can pick any name in "Browsing as". The check keeps people from changing a page by accident, not on purpose. The server checks the same thing (`personId` must be the author), so the rule is in one place even though it protects little.
+- Editing is the publish screen at `/publish?edit=<address>`: the same form and the same sandboxed preview. The page is fetched in the browser so the form starts from what is published now. The address and the author are locked: an address is the identity of a page. Someone who is not the author gets a line saying so and a way back to the page, not the form. There is no guard against leaving with unsaved edits.
+- Deleting asks first, in a native `<dialog>` opened as a modal: the browser traps focus, Escape cancels and focus returns to the button. After the delete the same route is asked for again (`router.refresh()`), so the Nowhere screen appears in place: no navigation, no new stop, no new visit. The stop on the trail stays and now reads as not found.
+- No stale copies. Pages are never cached on the server. For the copies the browser keeps for Back and Forward, the tab counts its own publishes, saves and deletes (`lib/content-stamp.ts`); each screen notes the count with its history entry, and a return to an entry drawn at an older count asks the server again. Limit: a change made in another tab or by another person is seen on the next fresh load, not on Back.
+- Visits to a deleted page are kept. History shows them as not found, as it does for any address with nothing at it.
+
+### Deleting history
+
+- A row has a Remove button, shown when the row is pointed at or the button has focus, and always where there is no hover. The row closes up and is gone at once.
+- The server cannot undo a delete, so Undo is done by waiting: the `DELETE` is held back for as long as the "Removed from history" toast is up (5 seconds, longer while it is pointed at). Undo cancels the request and puts the row back. When the toast ends any other way the request is sent. Leaving History, switching person or closing the tab sends what is waiting at once (`keepalive`), and the Undo goes with it. If the server refuses, the row comes back with an error toast.
+- "Clear day" removes the visits listed under that day, one `DELETE /visits/:id` each, six at a time. It does not use the API's `day` parameter: that is a UTC day and the list is cut into days of the person's own time zone, so the two would not remove the same rows. With a filter on, it removes the listed rows only, and the dialog says how many.
+- "Clear all history" is one `DELETE /visits?personId=`. Both ask first with the same dialog, naming the person and the count, and say the count again in a toast. Rows leave the list only when the server said they went.
+- Home's "Pick up where you left off" is fetched on every arrival at Home, so it reflects removals without more work.
+
+### Motion
+
+- One small vocabulary in `globals.css`: three durations (`--motion-fast` 120 ms, `--motion-base` 180 ms, `--motion-slow` 240 ms) and one ease-out curve (`--motion-ease`), used through a handful of classes (`m-colors`, `m-press`, `m-underline`, `m-rise`, `m-fade`, `m-drop`, `m-page`, `m-panel`, `m-here`, `m-tick`, `m-draw`). CSS only, no library.
+- Reduced motion: every transition and animation is declared inside `@media (prefers-reduced-motion: no-preference)`. With `reduce` nothing moves: states change at once, the toast's drain bar is not drawn, and a removed history row is taken out without closing up.
+- Motion says what changed and never makes anyone wait: nothing is longer than 250 ms, a new screen fades in by opacity only (150 ms), and nothing the person is reading is moved. The one layout change that is animated is the trail panel opening and closing, which the person asked for by pressing Trail.
+- Nothing of ours animates inside an author's page. The sandboxed frame is the author's.
+- What moves: the trail panel slides in from the right while the content reflows; the suggestion list drops in and its highlight fades between rows; toolbar controls fade their background and press down a pixel, Back, Forward and Home lean a pixel or two; a new screen fades in; "you are here" fades onto its stop and the dropped box fades in when a drop happens; the strip's trail counter ticks; Home's columns and rows and Search's results arrive 30 ms apart, done within 300 ms; title underlines fade in on hover; the address check mark and a toast's check are drawn in; toasts slide in and out; the dialog rises.
+- Left out: a marker that glides between stops (each screen draws its own panel, so there is no one element to move; it cross-fades), and focus rings that fade in (an always present transparent outline shows in forced colours mode).
 
 ### End to end tests
 

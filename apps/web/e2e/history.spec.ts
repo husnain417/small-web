@@ -50,7 +50,7 @@ test("history: every way of arriving is listed newest first, a row reopens by Hi
   await expect(rows.nth(0)).toContainText(found);
   await expect(rows.nth(2)).toContainText(first);
   await expect(rows.nth(2)).toContainText("Typed");
-  const reopened = await recorded(page, () => rows.nth(2).getByRole("button").click());
+  const reopened = await recorded(page, () => rows.nth(2).getByRole("button").first().click());
   expect(reopened).toMatchObject({ address: first, via: "history", from: null });
   await expectPageShown(page, first);
   await expect(strip(page)).toContainText("from history");
@@ -94,8 +94,8 @@ test("history: every way of arriving is listed newest first, a row reopens by Hi
   await page.locator("#history-filter").fill("");
   await expect(rows.nth(1)).toContainText(second);
 
-  // No trail panel on this route.
-  await expect(page.getByRole("complementary", { name: "Your trail" })).toHaveCount(0);
+  // The trail panel is on every route.
+  await expect(page.getByRole("complementary", { name: "Your trail" })).toHaveCount(1);
 
   // Another person: their history only.
   await browseAs(page, other.name);
@@ -154,7 +154,7 @@ test("history pages in as the list is scrolled, and says where it ends", async (
   const opened = rows.nth(30);
   const address = await opened.locator("> span").nth(2).textContent();
   const top = (await opened.boundingBox())!.y;
-  const visit = await recorded(page, () => opened.getByRole("button").click());
+  const visit = await recorded(page, () => opened.getByRole("button").first().click());
   expect(visit).toMatchObject({ address, via: "history" });
   await expect(page).toHaveURL(/\/b\//);
   await backButton(page).click();
