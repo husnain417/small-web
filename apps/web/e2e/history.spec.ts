@@ -67,7 +67,7 @@ test("history: every way of arriving is listed newest first, a row reopens by Hi
   // History, newest first, with the right "arrived by" for each.
   await toolbarLink(page, "History").click();
   const expected = [
-    { address: first, word: "Returned", detail: `back or forward from ${second}` },
+    { address: first, word: "Returned", detail: `came back from ${second}` },
     { address: second, word: "Link", detail: `from ${first}` },
     { address: first, word: "History", detail: "reopened from history" },
     { address: found, word: "Search", detail: `searched ${word}` },
@@ -111,7 +111,7 @@ test("history: every way of arriving is listed newest first, a row reopens by Hi
 
   // And back again: mine are still mine.
   await browseAs(page, me.name);
-  await expect(rows.nth(0)).toContainText(`back or forward from ${second}`);
+  await expect(rows.nth(0)).toContainText(`came back from ${second}`);
 });
 
 test("history pages in as the list is scrolled, and says where it ends", async ({ page, request }) => {
@@ -142,14 +142,32 @@ test("history pages in as the list is scrolled, and says where it ends", async (
   await expect(list.getByText(`${total} visits in all.`)).toBeVisible();
   await expect(list.getByText("Loading older visits")).toHaveCount(0);
 
-  // Open a row and come Back: the same rows at the same place.
+  // More rows lie below the fold: the bottom edge fades, and the fade does not take clicks.
   await list.evaluate((element) => element.scrollTo(0, 900));
   const left = await list.evaluate((element) => element.scrollTop);
   expect(left).toBe(900);
-  await rows.nth(30).getByRole("button").click();
+  const fade = page.getByTestId("history-fade");
+  await expect(fade).toBeVisible();
+  expect(await fade.evaluate((element) => getComputedStyle(element).pointerEvents)).toBe("none");
+
+  // Open a row and come Back: the list is current, and the row the person was at has not moved.
+  const opened = rows.nth(30);
+  const address = await opened.locator("> span").nth(2).textContent();
+  const top = (await opened.boundingBox())!.y;
+  const visit = await recorded(page, () => opened.getByRole("button").click());
+  expect(visit).toMatchObject({ address, via: "history" });
   await expect(page).toHaveURL(/\/b\//);
   await backButton(page).click();
   await expect(page).toHaveURL(/\/history$/);
-  await expect(rows).toHaveCount(total);
-  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(left);
+  // The visit just made is on top, the rest are the rows that were left.
+  await expect(rows).toHaveCount(total + 1);
+  await expect(rows.first()).toContainText(address!);
+  await expect(rows.first()).toContainText("reopened from history");
+  await expect(rows.nth(31)).toContainText(address!);
+  await expect.poll(async () => Math.round((await rows.nth(31).boundingBox())!.y)).toBe(Math.round(top));
+  expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(left);
+
+  // At the end of the list there is nothing below, and no fade.
+  await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(fade).toHaveCount(0);
 });

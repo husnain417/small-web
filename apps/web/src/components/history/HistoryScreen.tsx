@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { VIA_ICON } from "@/components/frame/arrival-words";
 import { Icon } from "@/components/frame/Icon";
 import { formField, label, tag, textLink } from "@/components/frame/styles";
@@ -18,6 +18,7 @@ import {
   groupByDay,
   rowTitle,
   VIA_CHIPS,
+  withLatest,
   type DayGroup,
   type ViaFilter,
 } from "./history-model";
@@ -48,7 +49,7 @@ function Row({ item }: { item: HistoryItem }) {
   const go = useGo();
   const returned = item.via === "back_forward";
   return (
-    <li className={`${COLUMNS} h-[34px] border-b border-hairline whitespace-nowrap ${returned ? "text-faint" : ""}`}>
+    <li className={`${COLUMNS} min-h-[34px] border-b border-hairline whitespace-nowrap ${returned ? "text-faint" : ""}`}>
       <span className={`tabular-nums ${returned ? "" : "text-body"}`}>{formatTime(item.at)}</span>
       <span className="flex min-w-0 items-center gap-2.5">
         <button
@@ -71,7 +72,8 @@ function Row({ item }: { item: HistoryItem }) {
       <span className="flex min-w-0 items-center gap-[7px]">
         <Icon name={VIA_ICON[item.via]} size={14} />
         <span className={`w-[62px] flex-none ${returned ? "" : "font-semibold"}`}>{ARRIVED_WORD[item.via]}</span>
-        <span className={`min-w-0 truncate text-[13px] ${returned ? "" : "text-muted"}`}>
+        {/* Never cut off: a long address or search wraps onto a second line and the row grows. */}
+        <span className={`min-w-0 py-[5px] text-[13px] leading-[17px] wrap-anywhere whitespace-normal ${returned ? "" : "text-muted"}`}>
           {item.via === "search" && item.query ? (
             <>
               searched{" "}
@@ -123,17 +125,24 @@ export function HistoryScreen() {
   const [via, setVia] = useState<ViaFilter>("all");
   /** True while a page is being fetched, so the end of the list asks once. */
   const busy = useRef(false);
+  /** True while rows go on below the fold: the last ones in view are faded. */
+  const [below, setBelow] = useState(false);
+  /** The list's height and offset just before rows are put on top, so the row in view can stay where it is. */
+  const held = useRef<{ height: number; top: number } | null>(null);
+  /** The rows on screen, for code that runs when a request answers. */
+  const rows = useRef<HistoryItem[] | null>(null);
 
   const current = trail.current;
   const entryKey = trail.ready && current?.kind === "history" ? current.key : null;
   const mine = loaded !== null && loaded.personId === personId ? loaded : null;
+  const scroller = useEntryScroll<HTMLDivElement>(entryKey, mine !== null);
 
-  // First page, or the list as it was left when this is a return to the entry.
+  // First page, or on a return to the entry the list as it was left, then brought up to date.
   useEffect(() => {
     if (entryKey === null || personId === null) return;
     const store = getTrailStore();
     const saved = store.entries.getData<HistorySnapshot>(entryKey, SNAPSHOT_NAME);
-    // A return to this entry draws the list as it was left. A new arrival, a reload or another person asks the server.
+    // A return to this entry draws the list as it was left, at once. A new arrival, a reload or another person asks the server.
     const kept = saved && saved.personId === personId && store.getState().arrival?.type !== "reload" ? saved : null;
     // Someone else's list starts at its top.
     if (saved && !kept && saved.personId !== personId) store.entries.patch(entryKey, { scrollY: 0 });
@@ -149,10 +158,28 @@ export function HistoryScreen() {
         setFailed(false);
         setMoreFailed(false);
         setLoaded({ personId, items: list.items, nextCursor: list.nextCursor });
-        if (kept) {
-          setText(kept.text);
-          setVia(kept.via);
-        }
+        if (!kept) return;
+        setText(kept.text);
+        setVia(kept.via);
+        // The list as it was left is on screen. Now the visits made since, such as the row that was opened.
+        getVisits({ personId, limit: PAGE_SIZE }).then(
+          (page) => {
+            if (stale) return;
+            const list = scroller.current;
+            const onScreen = rows.current;
+            const merged = onScreen && withLatest(onScreen, page.items);
+            const grows = merged !== null && merged.length !== onScreen?.length;
+            // Rows put on top push the rest down. Scrolled away from the top, the person stays at their row.
+            held.current = grows && list && list.scrollTop > 0 ? { height: list.scrollHeight, top: list.scrollTop } : null;
+            setLoaded((was) => {
+              if (!was || was.personId !== personId) return was;
+              const items = withLatest(was.items, page.items);
+              return items ? { ...was, items } : { personId, ...page };
+            });
+          },
+          // Not said: the list as it was left is still true, only not current.
+          () => undefined,
+        );
       },
       () => {
         if (stale) return;
@@ -165,7 +192,18 @@ export function HistoryScreen() {
       stale = true;
       busy.current = false;
     };
-  }, [entryKey, personId, toast]);
+  }, [entryKey, personId, toast, scroller]);
+
+  useEffect(() => {
+    rows.current = mine?.items ?? null;
+  }, [mine]);
+
+  useLayoutEffect(() => {
+    const list = scroller.current;
+    const was = held.current;
+    held.current = null;
+    if (list && was) list.scrollTo({ top: was.top + (list.scrollHeight - was.height), behavior: "instant" });
+  }, [loaded, scroller]);
 
   // Keep what is on screen with the entry, for a return.
   useEffect(() => {
@@ -196,8 +234,6 @@ export function HistoryScreen() {
     );
   }, [mine, toast]);
 
-  const scroller = useEntryScroll<HTMLDivElement>(entryKey, mine !== null);
-
   // Load the next page when the end of the list comes near.
   const sentinel = useRef<HTMLDivElement>(null);
   const hasMore = mine !== null && mine.nextCursor !== null;
@@ -213,6 +249,19 @@ export function HistoryScreen() {
     observer.observe(end);
     return () => observer.disconnect();
   }, [hasMore, moreFailed, loadMore, scroller]);
+
+  // Fade the bottom edge while the end of the list is out of view.
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const mark = end.current;
+    if (!mark || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => setBelow(!entries[entries.length - 1].isIntersecting),
+      { root: scroller.current },
+    );
+    observer.observe(mark);
+    return () => observer.disconnect();
+  }, [scroller]);
 
   const shown = useMemo(() => (mine ? filterVisits(mine.items, text, via) : []), [mine, text, via]);
   const groups = useMemo(() => groupByDay(shown, new Date()), [shown]);
@@ -318,60 +367,75 @@ export function HistoryScreen() {
           </p>
         </nav>
 
-        <div ref={scroller} data-testid="history-list" className="min-w-0 flex-1 overflow-y-auto pb-8">
-          <div className={`${COLUMNS} ${label} h-7 border-b border-rule text-muted`}>
-            <span>Time</span>
-            <span>Page</span>
-            <span>Address</span>
-            <span>Arrived by</span>
-          </div>
+        <div className="relative min-w-0 flex-1">
+          <div
+            ref={scroller}
+            data-testid="history-list"
+            // The offset is adjusted here when rows arrive on top, so the browser must not do it as well.
+            className="h-full overflow-y-auto pb-8 [overflow-anchor:none]"
+          >
+            <div className={`${COLUMNS} ${label} h-7 border-b border-rule text-muted`}>
+              <span>Time</span>
+              <span>Page</span>
+              <span>Address</span>
+              <span>Arrived by</span>
+            </div>
 
-          {!person ? (
-            <p className="py-5 font-serif text-[18px] leading-7 text-body">
-              Nobody is browsing, so there is no history to show.
-            </p>
-          ) : failed ? (
-            <p role="alert" className="py-5 font-serif text-[18px] leading-7 text-body">
-              History could not be loaded. Reload the page to try again.
-            </p>
-          ) : mine === null ? (
-            <p aria-busy="true" className="py-5 font-serif text-[18px] leading-7 text-muted italic">
-              Looking back…
-            </p>
-          ) : mine.items.length === 0 ? (
-            <p className="py-5 font-serif text-[18px] leading-7 text-body">
-              {person.name} has not opened a page yet. Every page {person.name} opens will be listed here.
-            </p>
-          ) : (
-            <>
-              {groups.map((group) => (
-                <Day key={group.key} group={group} />
-              ))}
-              {shown.length === 0 && (
-                <p className="py-4 text-[14px] text-muted">
-                  No visit loaded so far matches. {hasMore ? "Older visits are still being looked through." : ""}
-                </p>
-              )}
-              <div ref={sentinel} />
-              {moreFailed ? (
-                <p className="py-4 text-[13px] text-muted">
-                  Older visits could not be loaded.{" "}
-                  <button type="button" onClick={loadMore} className={textLink}>
-                    Try again
-                  </button>
-                </p>
-              ) : hasMore ? (
-                <p aria-busy="true" className="py-4 text-[13px] text-muted italic">
-                  Loading older visits…
-                </p>
-              ) : (
-                <p className="py-4 text-[13px] text-muted">
-                  {filtering
-                    ? `That is every match among all ${countOf(mine.items.length, "visit")}.`
-                    : `The beginning of ${person.name}’s history. ${countOf(mine.items.length, "visit")} in all.`}
-                </p>
-              )}
-            </>
+            {!person ? (
+              <p className="py-5 font-serif text-[18px] leading-7 text-body">
+                Nobody is browsing, so there is no history to show.
+              </p>
+            ) : failed ? (
+              <p role="alert" className="py-5 font-serif text-[18px] leading-7 text-body">
+                History could not be loaded. Reload the page to try again.
+              </p>
+            ) : mine === null ? (
+              <p aria-busy="true" className="py-5 font-serif text-[18px] leading-7 text-muted italic">
+                Looking back…
+              </p>
+            ) : mine.items.length === 0 ? (
+              <p className="py-5 font-serif text-[18px] leading-7 text-body">
+                {person.name} has not opened a page yet. Every page {person.name} opens will be listed here.
+              </p>
+            ) : (
+              <>
+                {groups.map((group) => (
+                  <Day key={group.key} group={group} />
+                ))}
+                {shown.length === 0 && (
+                  <p className="py-4 text-[14px] text-muted">
+                    No visit loaded so far matches. {hasMore ? "Older visits are still being looked through." : ""}
+                  </p>
+                )}
+                <div ref={sentinel} />
+                {moreFailed ? (
+                  <p className="py-4 text-[13px] text-muted">
+                    Older visits could not be loaded.{" "}
+                    <button type="button" onClick={loadMore} className={textLink}>
+                      Try again
+                    </button>
+                  </p>
+                ) : hasMore ? (
+                  <p aria-busy="true" className="py-4 text-[13px] text-muted italic">
+                    Loading older visits…
+                  </p>
+                ) : (
+                  <p className="py-4 text-[13px] text-muted">
+                    {filtering
+                      ? `That is every match among all ${countOf(mine.items.length, "visit")}.`
+                      : `The beginning of ${person.name}’s history. ${countOf(mine.items.length, "visit")} in all.`}
+                  </p>
+                )}
+              </>
+            )}
+            <div ref={end} />
+          </div>
+          {below && (
+            <div
+              aria-hidden="true"
+              data-testid="history-fade"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[72px] bg-linear-to-b from-paper/0 to-paper to-[88%]"
+            />
           )}
         </div>
       </div>

@@ -4,7 +4,8 @@ import { clickFrameLink, expectPageShown, openHome, searchFor, typeAddress, tool
 
 /**
  * Not a test of behaviour: draws the seven screens of the design for a side by
- * side comparison. Skipped unless SHOTS_DIR names a folder to write them to.
+ * side comparison, with Nowhere in both its states. Skipped unless SHOTS_DIR
+ * names a folder to write them to.
  */
 const dir = process.env.SHOTS_DIR;
 
@@ -18,7 +19,8 @@ test.describe("screens for comparison with the design", () => {
     await page.screenshot({ path: shot("B-Home") });
 
     await page.getByRole("combobox").fill("tide");
-    await expect(page.getByRole("option").first()).toBeVisible();
+    // The rows Search sends, each with its line of text.
+    await expect(page.getByRole("option").first().locator("p mark").first()).toBeVisible();
     await page.screenshot({ path: shot("B-HomeTyping") });
     await page.getByRole("combobox").fill("");
 
@@ -28,11 +30,19 @@ test.describe("screens for comparison with the design", () => {
     await expectPageShown(page, "tidepool.zz");
     await page.screenshot({ path: shot("B-Page") });
 
-    await typeAddress(page, "seals.zz");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Nothing lives at");
+    // Nowhere with pages that use the word of the address, as in the design.
+    await typeAddress(page, "tide.zz");
+    await expect(page.getByRole("heading", { name: /Pages that mention tide/ })).toBeVisible();
     await expect(page.getByText("You typed this address")).toBeVisible();
     await page.screenshot({ path: shot("B-Nowhere") });
+    await page.getByRole("button", { name: /^Back\b/ }).click();
+    await expectPageShown(page, "tidepool.zz");
 
+    // And with none: the statement has the leaf to itself.
+    await typeAddress(page, "seals.zz");
+    await expect(page.getByText("No page mentions seals either.")).toBeVisible();
+    await expect(page.getByText("You typed this address")).toBeVisible();
+    await page.screenshot({ path: shot("B-Nowhere-empty") });
     await page.getByRole("button", { name: /^Back\b/ }).click();
     await expectPageShown(page, "tidepool.zz");
     await searchFor(page, "tide");
@@ -52,7 +62,7 @@ test.describe("screens for comparison with the design", () => {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.screenshot({ path: shot("B-Publish") });
 
-    // Two more, not in the design: Nowhere with pages that use the word, and a toast.
+    // One more, not in the design: a toast.
     await typeAddress(page, "tide.zz");
     await expect(page.getByRole("heading", { name: /Pages that mention tide/ })).toBeVisible();
     await page.getByRole("button", { name: /^Browsing as/ }).click();

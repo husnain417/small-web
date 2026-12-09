@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countOf, dayKey, dayLabel, formatDate, formatTime, formatWhen, numberWord } from "./format";
+import { countOf, dayKey, dayLabel, formatDate, formatTime, formatWhen, numberWord, pagesFound } from "./format";
 
 const now = new Date("2026-12-09T12:00:00Z");
 
@@ -13,6 +13,12 @@ describe("format", () => {
     expect(countOf(0, "visit")).toBe("0 visits");
     expect(numberWord(10)).toBe("Ten");
     expect(numberWord(40)).toBe("40");
+  });
+
+  it("says how many pages a search found", () => {
+    expect(pagesFound(5)).toBe("5 pages found");
+    expect(pagesFound(1)).toBe("1 page found");
+    expect(pagesFound(0)).toBe("no pages found");
   });
 
   it("gives the calendar day in the zone asked for", () => {

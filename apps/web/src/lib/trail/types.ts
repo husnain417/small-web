@@ -33,6 +33,8 @@ export interface StopRecord extends StopInfo {
   viaQuery?: string;
   /** The text of the link that was followed, when the stop was reached by a link. */
   linkText?: string;
+  /** How many pages a search stop found. Absent until its results have arrived. */
+  resultCount?: number;
 }
 
 /** A stop on the trail. `key` is the Navigation API entry key of its history entry. */

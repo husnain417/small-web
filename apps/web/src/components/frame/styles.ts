@@ -29,9 +29,12 @@ export const label = "text-label uppercase";
 /** A title that underlines on hover, used for stops and page links in panels. */
 export const titleLink = "text-left text-ink hover:underline";
 
-/** A small boxed tag: "In the text", "Address", "Not found". Add a border and text colour. */
+/**
+ * A small boxed tag: "In the text", "Address", "Not found". Add a border and text colour.
+ * The word spacing keeps the gap between two words wider than the tracking between letters.
+ */
 export const tag =
-  "flex-none rounded-[3px] border px-1.5 py-px text-[10.5px] leading-4 font-semibold tracking-[0.08em] whitespace-nowrap uppercase";
+  "flex-none rounded-[3px] border px-1.5 py-px text-[10.5px] leading-4 font-semibold tracking-[0.08em] [word-spacing:0.25em] whitespace-nowrap uppercase";
 
 /** A highlighted match, in a title or a snippet. */
 export const matchMark = "bg-mark text-ink shadow-match";

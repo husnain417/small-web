@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HistoryItem, VisitVia } from "@/lib/api";
-import { ARRIVED_WORD, arrivalDetail, filterVisits, groupByDay, rowTitle, VIA_CHIPS } from "./history-model";
+import { ARRIVED_WORD, arrivalDetail, filterVisits, groupByDay, rowTitle, VIA_CHIPS, withLatest } from "./history-model";
 
 let nextId = 0;
 function visit(at: string, address: string, via: VisitVia, more: Partial<HistoryItem> = {}): HistoryItem {
@@ -25,13 +25,13 @@ describe("arrivalDetail", () => {
     expect(arrivalDetail({ via: "search", from: null, query: "tide" })).toBe("searched tide");
     expect(arrivalDetail({ via: "typed", from: null, query: null })).toBe("in the address bar");
     expect(arrivalDetail({ via: "history", from: null, query: null })).toBe("reopened from history");
-    expect(arrivalDetail({ via: "back_forward", from: "seals.zz", query: null })).toBe("back or forward from seals.zz");
+    expect(arrivalDetail({ via: "back_forward", from: "seals.zz", query: null })).toBe("came back from seals.zz");
   });
 
   it("still reads well when nothing more was recorded", () => {
     expect(arrivalDetail({ via: "link", from: null, query: null })).toBe("followed a link");
     expect(arrivalDetail({ via: "search", from: null, query: null })).toBe("from a search");
-    expect(arrivalDetail({ via: "back_forward", from: null, query: null })).toBe("back or forward");
+    expect(arrivalDetail({ via: "back_forward", from: null, query: null })).toBe("came back");
   });
 
   it("has a word and a chip for every way", () => {
@@ -41,6 +41,30 @@ describe("arrivalDetail", () => {
       expect(VIA_CHIPS.some((chip) => chip.value === way)).toBe(true);
     }
     expect(VIA_CHIPS[0]).toEqual({ value: "all", name: "All" });
+  });
+});
+
+describe("withLatest", () => {
+  const [a, b, c] = [items[2], items[3], items[4]];
+  const newer = visit("2026-12-09T11:00:00Z", "birdlog.zz", "history");
+
+  it("puts the visits made since on top and keeps the rest in order", () => {
+    expect(withLatest([a, b, c], [newer, a, b])).toEqual([newer, a, b, c]);
+  });
+
+  it("changes nothing when nothing happened since", () => {
+    expect(withLatest([a, b, c], [a, b])).toEqual([a, b, c]);
+    expect(withLatest([], [])).toEqual([]);
+  });
+
+  it("takes what the server says now about a row it already had", () => {
+    const published = { ...b, title: "Now Published", exists: true };
+    expect(withLatest([a, b, c], [a, published])).toEqual([a, published, c]);
+  });
+
+  it("gives up when the newest page no longer reaches the list that was kept", () => {
+    expect(withLatest([b, c], [newer, a])).toBeNull();
+    expect(withLatest([], [newer])).toBeNull();
   });
 });
 

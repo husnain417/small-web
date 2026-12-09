@@ -145,6 +145,7 @@ export function SearchScreen({ query }: { query: string }) {
       (snapshot) => {
         if (gaveUp.signal.aborted) return;
         if (!kept) store.entries.setData(entryKey, SNAPSHOT_NAME, snapshot);
+        store.noteResultCount(entryKey, snapshot.results.length);
         setLoad({ status: "ready", snapshot });
       },
       () => {

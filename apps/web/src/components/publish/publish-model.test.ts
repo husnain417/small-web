@@ -116,4 +116,9 @@ describe("starterHtml", () => {
     expect(starterHtml()).not.toContain("<a ");
     expect(starterHtml()).toContain("<h1>");
   });
+
+  it("sets a readable size and room between the lines, and stays short", () => {
+    expect(starterHtml()).toMatch(/body \{[^}]*font: 18px\/1\.6 /);
+    expect(starterHtml("tidepool.zz").split("\n").length).toBeLessThanOrEqual(15);
+  });
 });

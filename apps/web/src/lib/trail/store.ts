@@ -53,6 +53,11 @@ export interface TrailStore {
   back(): void;
   forward(): void;
   jumpTo(key: string): void;
+  /**
+   * A search screen says how many pages its search found. Kept with the stop,
+   * so the trail shows it after Back, Forward and a reload too.
+   */
+  noteResultCount(key: string, count: number): void;
   /** The key of the current history entry, for per-entry storage. */
   currentKey(): string;
   readonly entries: EntryStorage;
@@ -242,6 +247,10 @@ export function createTrailStore(deps: {
         };
       }
 
+      // A screen does not say how many pages its search found: that is noted apart, and kept.
+      if (stop.kind === "search" && known?.kind === "search" && known.query === stop.query) {
+        next.resultCount = known.resultCount;
+      }
       next = clean(next);
       if (JSON.stringify(next) !== JSON.stringify(known)) storage.patch(key, { stop: next });
       const current = trail.stops.find((item) => item.key === key);
@@ -262,6 +271,15 @@ export function createTrailStore(deps: {
     },
     jumpTo(key) {
       if (adapter.supported && key !== adapter.currentKey()) adapter.traverseTo(key);
+    },
+    noteResultCount(key, count) {
+      const stop = trail.stops.find((item) => item.key === key);
+      if (!stop || stop.kind !== "search" || stop.resultCount === count) return;
+      const record: StopRecord = { ...(storage.read(key).stop ?? stop), resultCount: count };
+      delete (record as Partial<TrailStop>).key;
+      storage.patch(key, { stop: record });
+      trail = trailReducer(trail, { type: "describe", key, record });
+      publish();
     },
     currentKey: () => adapter.currentKey(),
     entries: storage,

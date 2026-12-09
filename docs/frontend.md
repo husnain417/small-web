@@ -23,18 +23,18 @@ apps/web/src/
       Icon, styles        the icon set and the shared class lists
       use-entry-scroll    keeps a screen's scroll offset with its history entry
     common/
-      Snippet             a search snippet from the API's segments, matches in <mark>
+      Snippet             a search snippet from the API's segments, matches in <mark>; tidySnippet
     home/
       Home                the wordmark, the field, the two shortcuts, the three lists
-      HomeField           the field as a combobox, with its suggestion list
-      suggestions         what the list offers for a text (pure)
+      HomeField           the field as a combobox, with its suggestion list; asks Search as the person types
+      suggestions         what the list offers for a text and what Search found (pure)
       home-model          the sentence under the wordmark, who writes here (pure)
     search/
       SearchScreen        results, "Pages without this word", the snapshot for a return
       match-place         "In the title and the text" or "In the text" (pure)
     history/
       HistoryScreen       the list, paging, the filter, the chips, jump to a day
-      history-model       filtering, grouping by day, arrival wording (pure)
+      history-model       filtering, grouping by day, arrival wording, bringing a kept list up to date (pure)
     publish/
       PublishForm         the form and the live preview
       publish-model       the address note, when Publish is offered, API errors by field (pure)
@@ -43,7 +43,7 @@ apps/web/src/
       PageView            joins SandboxedPage to go(), the link readout and scroll
       LinkReadout         "This link goes to ..."
       Nowhere             the page for an address with nothing at it
-      NowhereMentions     "Pages that mention ...", on the right of Nowhere
+      NowhereMentions     "Pages that mention ...", on the right of Nowhere when a page does
       AboutThisPage       trail panel section for a page
   lib/
     api/                  the one typed API client: client.ts, types.ts
@@ -138,11 +138,11 @@ One `ToastProvider` in the root layout draws them at the bottom right. Without a
 
 ## Screens
 
-- **Home** (`/`). The server fetches `GET /sites` once. The field is a combobox whose rows are worked out in the browser (`suggestions.ts`). "Pick up where you left off" is fetched in the browser for whoever is browsing (`GET /visits?limit=4`) and again when the person changes.
+- **Home** (`/`). The server fetches `GET /sites` once. The field is a combobox whose rows are put together in `suggestions.ts`: the address row, the search row and the title or address matches from that list at once, and the page rows from `GET /search?q=` once the typing has paused for 200 ms (`SEARCH_DELAY_MS` in `HomeField`; a stale request is aborted, a failure keeps the title matches). "Pick up where you left off" is fetched in the browser for whoever is browsing (`GET /visits?limit=4`) and again when the person changes.
 - **Search** (`/search?q=`). The page passes the trimmed `q`; `SearchScreen` fetches `GET /search` and `GET /sites` in the browser and keeps both with the history entry (`useEntryData` name `search-results`). A return to the entry draws from what was kept.
-- **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`).
+- **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`); on a return it is drawn from there, then the newest page is fetched and merged in (`withLatest`).
 - **Publish** (`/publish`, `?address=` prefills). The preview is `SandboxedPage`, the same component as the page view. API errors are mapped to fields in `publish-model.ts`.
-- **Nowhere**. The page fetches `GET /search?q=<first label>` and, when there are results, `GET /sites` for the author names.
+- **Nowhere**. The page fetches `GET /search?q=<first label>` and, when there are results, `GET /sites` for the author names. With no results `Nowhere` gets `mentions={null}` and draws one column.
 
 ## Tests
 
@@ -151,13 +151,13 @@ One `ToastProvider` in the root layout draws them at the bottom right. Without a
   - The config starts its own API on port 3101 against the database `smallweb_e2e` and its own web dev server on port 3100 pointed at that API. It never uses the development ports or the `smallweb` database. MongoDB must be running (`pnpm db`), and ports 3100 and 3101 must be free.
   - `global-setup.ts` drops and seeds `smallweb_e2e`; `global-teardown.ts` drops it. `database.ts` refuses any other database name.
   - `helpers.ts`: an author's page runs no script, so the tests read its frame from our document (same origin) and click in it with the real mouse. Walks are found in the link graph of the seeded pages, not written down.
-  - Specs: `trail` (the recorded walk, restore on return, refresh and deep link), `search`, `nowhere`, `history`, `publish`, `containment`.
-  - `screenshots.spec.ts` is skipped unless `SHOTS_DIR=<folder>` is set; then it writes the seven screens of the design as PNG files.
+  - Specs: `trail` (the recorded walk, restore on return, the same address typed again, refresh and deep link), `search` (with the Home field's rows from Search), `nowhere`, `history`, `publish`, `containment`.
+  - `screenshots.spec.ts` is skipped unless `SHOTS_DIR=<folder>` is set; then it writes the seven screens of the design as PNG files, plus Nowhere with no mentions (`B-Nowhere-empty`) and a toast.
   - Playwright is pinned to the version whose Chromium build is the one installed. If the browser is missing: `pnpm --filter web exec playwright install chromium`.
 
 ### Other things to know
 
 - The publish page receives `?address=` from Nowhere.
-- `TrailPanel` shows "search results" under a search stop, not a count: the count is known only in the browser, after the stop has been named.
+- `TrailPanel` shows what a search stop found ("5 pages found"). `SearchScreen` calls `getTrailStore().noteResultCount(entryKey, count)` when its results arrive; the count is kept on the stop record (`resultCount`). Until then the line reads "search results".
 - The toolbar's search field shows the `q` of the URL on `/search`.
 - `VIA_ICON` and `VIA_WORD` in `components/frame/arrival-words.tsx` are the glyph and word for each `via`. History has its own word list (`ARRIVED_WORD`), because a recorded return does not say whether it was Back or Forward.

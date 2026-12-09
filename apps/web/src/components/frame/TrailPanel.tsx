@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { pagesFound } from "@/lib/format";
 import { useGo, useTrail, type DroppedStop, type StopInfo, type TrailStop } from "@/lib/trail";
 import { VIA_ICON, VIA_WORD } from "./arrival-words";
 import { Icon } from "./Icon";
 import { label, titleLink } from "./styles";
 
 /** The line under a stop's title: what the stop is, in a word or an address. */
-function StopPlace({ stop }: { stop: StopInfo }) {
+function StopPlace({ stop }: { stop: StopInfo & { resultCount?: number } }) {
   switch (stop.kind) {
     case "page":
       return <span className="truncate font-mono">{stop.address}</span>;
@@ -17,7 +18,8 @@ function StopPlace({ stop }: { stop: StopInfo }) {
     case "home":
       return <span>the front page</span>;
     case "search":
-      return <span>search results</span>;
+      // The count arrives with the results; until then the stop is only known to be a search.
+      return <span>{stop.resultCount === undefined ? "search results" : pagesFound(stop.resultCount)}</span>;
     case "history":
       return <span>where you have been</span>;
     case "publish":

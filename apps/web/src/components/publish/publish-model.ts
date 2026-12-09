@@ -110,7 +110,7 @@ export function starterHtml(linkTo?: string): string {
   return [
     "<style>",
     "  body { background: #f3ead8; color: #3a2a1a;",
-    "         font-family: Georgia, serif; }",
+    "         font: 18px/1.6 Georgia, serif; }",
     "  main { max-width: 30em; margin: 3em auto; }",
     "  h1   { color: #7a4a1e; border-bottom: 1px solid; }",
     "  a    { color: #2f5d50; }",

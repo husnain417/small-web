@@ -247,7 +247,8 @@ describe("the trail store", () => {
     expect(store.getState().trail.index).toBe(1);
   });
 
-  it("visiting the address you are on again is a new stop and a new visit", () => {
+  // The router does not push the URL it is already on (see the end to end test), so this needs a real push.
+  it("when the browser does push the address you are on again, it is a new stop and a new visit", () => {
     go("a.zz", { via: "typed" });
     arrive(page("a.zz"));
     go("a.zz", { via: "link" });
@@ -367,6 +368,62 @@ describe("the trail store", () => {
     expect(store.entries.getData(store.currentKey(), "results")).toEqual({ count: 4 });
     expect(store.entries.read(store.currentKey()).scrollY).toBe(320);
     expect(store.entries.read(store.currentKey()).stop).toMatchObject({ address: "a.zz" });
+  });
+});
+
+describe("how many pages a search found", () => {
+  const search = (query: string): StopInfo => ({ kind: "search", query, title: "Search" });
+  const here = (store: TrailStore) => currentStop(store.getState().trail);
+
+  it("is kept with the stop once the results arrive, through Back, Forward and a reload", () => {
+    takePendingIntent();
+    const tab = fakeTab("/");
+    let store = tab.open("navigate");
+    const arrive = (stop: StopInfo) => store.arrive(stop, () => undefined);
+    arrive(HOME);
+
+    tab.push("/search?q=tide");
+    arrive(search("tide"));
+    const key = store.currentKey();
+    expect(here(store)).toMatchObject({ kind: "search", query: "tide" });
+    expect(here(store)?.resultCount).toBeUndefined();
+
+    store.noteResultCount(key, 5);
+    expect(here(store)?.resultCount).toBe(5);
+    // The screen describing the stop again does not lose it.
+    arrive(search("tide"));
+    expect(here(store)?.resultCount).toBe(5);
+
+    tab.push("/b/tidepool.zz");
+    arrive(page("tidepool.zz"));
+    expect(here(store)?.resultCount).toBeUndefined();
+    store.back();
+    arrive(search("tide"));
+    expect(here(store)).toMatchObject({ key, resultCount: 5, via: "search" });
+
+    store = tab.open("reload");
+    expect(here(store)).toMatchObject({ key, resultCount: 5 });
+    arrive(search("tide"));
+    expect(here(store)).toMatchObject({ key, resultCount: 5 });
+    expect(store.getState().trail.stops.map((stop) => stop.resultCount)).toEqual([undefined, 5, undefined]);
+  });
+
+  it("can be none, changes when the search is asked again, and is only for a search stop", () => {
+    takePendingIntent();
+    const tab = fakeTab("/");
+    const store = tab.open("navigate");
+    store.arrive(HOME, () => undefined);
+    store.noteResultCount(store.currentKey(), 3);
+    expect(here(store)?.resultCount).toBeUndefined();
+
+    tab.push("/search?q=zyzzyva");
+    store.arrive(search("zyzzyva"), () => undefined);
+    store.noteResultCount(store.currentKey(), 0);
+    expect(here(store)?.resultCount).toBe(0);
+    store.noteResultCount(store.currentKey(), 1);
+    expect(here(store)?.resultCount).toBe(1);
+    expect(store.entries.read(store.currentKey()).stop).toMatchObject({ kind: "search", resultCount: 1 });
+    expect(store.entries.read(store.currentKey()).stop).not.toHaveProperty("key");
   });
 });
 

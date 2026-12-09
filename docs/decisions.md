@@ -136,7 +136,7 @@ Each line is a decision made so far, or something knowingly left out.
 - No double recording: every push, traversal and document load gets a sequence number (a replace does not), and the store handles each number once. React running effects twice, re-renders, and Next.js rewriting the entry do not record again. Checked in a real browser in development mode, where effects do run twice.
 - During Back or Forward the URL changes before the old screen is replaced. A screen is only taken for the arrival when it belongs to the URL now showing, so the page being left is never recorded as the page arrived at.
 - "More by this author" in the trail panel and a dropped stop reopened from the panel are shortcuts the browser offers, not links in a page. They are recorded as `typed`.
-- Visiting the address you are already on (a page linking to itself) is a new stop and a new visit.
+- Opening the address you are already on (typing it again, or a page linking to itself) makes no new stop and records no new visit: the page is simply shown again. On purpose, and like a real browser, which adds no history entry for the URL it is already on. `go()` asks the router for the same URL, the router pushes nothing, so there is no arrival to record. An end to end test pins it. The same address reached from another stop is a new stop and a new visit as always.
 - An intent whose navigation never arrives is dropped at the next traversal and never pinned on a later navigation.
 - A visit that cannot be saved (API down, address refused) is ignored. Browsing must not break because history could not be written.
 
@@ -195,11 +195,16 @@ Each line is a decision made so far, or something knowingly left out.
 
 ### Home and its field
 
-- Home fetches `GET /sites` once on the server. Everything the field offers while typing is worked out in the browser from that list: no request per keystroke.
-- The rows, in order: "Go to the address ..." when the text looks like an address (it has a dot and no spaces), up to three pages whose title or address contains the text, and always last "Search every page for ...".
+- Home fetches `GET /sites` once on the server. The address row, the search row and the title or address matches are worked out in the browser from that list, at once.
+- The page rows come from Search. While the person types, the field asks `GET /search?q=` once the typing has paused for 200 ms. A request for text that has since changed is cancelled and its answer is ignored, and nothing is asked for an empty field. The best three results are shown as two line rows (title, address and author, then the snippet with the word marked) under "N of M that use the word", N shown of M returned.
+- Until the first answer arrives, and whenever Search finds nothing or cannot be reached, the page rows are up to three pages whose title or address contains the text, labelled as such. A failed request is not announced: no toast per keystroke.
+- The list stays still while a request is on its way: the rows of the last answer stay until the next answer replaces them, and the highlighted row is followed by what it is, not by its position, so it does not jump when rows arrive around it.
+- The rows, in order: "Go to the address ..." when the text looks like an address (it has a dot and no spaces), up to three page rows, and always last "Search every page for ...".
+- The address row is offered only for text that looks like an address. The design shows "Go to the address tide.zz" for the plain word "tide"; this build does not, on purpose: the browser must not guess a top level name. `.zz` is one invented ending among any number, and a row that adds it would send people to an address they never typed.
 - The highlighted row before any arrow key is the address row when the text looks like an address, otherwise the search row. So Enter on words searches and Enter on an address goes there.
 - "a page lives there" compares the typed text, lowercased, with the list of addresses. The web app does not normalise addresses, so `HTTP://Tidepool.zz/` says "nothing lives there yet" and still opens the page.
-- Page rows show title, address and author. Left out: the snippet the design shows in these rows, because a snippet needs a search request per keystroke. The typed letters are marked in the title instead.
+- Page rows show title, address and author; the typed letters are marked in the title. A row from Search also shows its snippet, on one line, through the same `Snippet` component as the results page. The author's name comes from the list of sites, because a search result has none; a page published after Home was loaded is listed without one.
+- A page row's text starts on the same left edge as the text of the address and search rows.
 - It is a combobox (`role="combobox"` on the field, `listbox` and `option` on the list, `aria-activedescendant`). Arrow keys wrap, Enter chooses, Escape closes and keeps the text, a click chooses.
 - While the list is open the three lists under it are hidden, so nothing reads through or around the list.
 - "Wander", "Newly published", the addresses under "Who writes here" and the page rows of the list are shortcuts the browser offers, so they are recorded as `typed`, by the same rule as "More by this author". "Pick up where you left off" reopens history and is `history`.
@@ -215,7 +220,8 @@ Each line is a decision made so far, or something knowingly left out.
 - A search result has no author in the API, so author names come from `GET /sites`.
 - "Pages without this word" is `GET /sites` minus the results. Opening one is recorded as `typed`: it is not a result of the search.
 - Left out: paging. The API returns 20 results at most.
-- Left out: the count under the search stop in the trail panel ("4 pages found" in the design).
+- The trail panel says what a search stop found: "5 pages found", "1 page found", "no pages found". The count is noted on the stop when the results arrive and kept with the rest of the stop in `sessionStorage`, so it is there after Back, Forward and a reload. Until it is known the line reads "search results".
+- A snippet that ends with sentence punctuation and then the ellipsis ("handkerchiefs.…") is shown with the ellipsis alone. Only the web app does this, when it prints the snippet; the API's text is unchanged.
 
 ### History
 
@@ -223,10 +229,12 @@ Each line is a decision made so far, or something knowingly left out.
 - The filter field and the "Arrived by" chips narrow the rows already loaded. They do not ask the server, because the API has no filter. Limit: a match in a page not yet loaded is not shown until that page loads. While a filter leaves the end of the list in view, older pages keep loading, so a filter ends up looking through the whole history.
 - "Jump to a day" lists the days of the loaded, filtered rows with their counts.
 - Days and times are in the person's own time zone (publish dates stay in UTC). They are only rendered in the browser.
-- A recorded `back_forward` visit does not say which way, so the row says "Returned" and "back or forward from X", not "Back".
+- A recorded `back_forward` visit does not say which way, so the row says "Returned" and "came back from X", not "Back".
+- The detail of a row is never cut off. A long address or search wraps onto a second line and that row grows.
 - A row whose address has nothing at it now says "Nothing at this address" with a NOT FOUND tag. `exists` and `title` describe the address now, not at the time of the visit.
 - Opening a row is `go(address, { via: "history" })`: a new arrival and a new stop, never a traversal.
-- On a return to the History entry the list is drawn as it was left (rows, filters, scroll offset), from `sessionStorage`, up to 500 rows. So the visit made by opening a row is not in the list after Back. Opening History again, or reloading, fetches it fresh.
+- On a return to the History entry the list is drawn at once as it was left (rows, filters, scroll offset), from `sessionStorage`, up to 500 rows. Then the newest page is fetched and the list is brought up to date: visits made since, such as the one made by opening a row, go on top, and rows already listed take the title and "not found" state the server gives now. When the list was scrolled, the offset is moved by the height of what was added, so the row the person was at stays where it was. If the newest page no longer reaches the rows that were kept (more than 50 visits since), the list starts again from that page. If the request fails the list stays as it was left, without a message.
+- While rows continue below the fold, the bottom edge of the list fades into the page background. The fade takes no clicks.
 - Switching the person reloads the list for that person from the top.
 
 ### Publish
@@ -237,11 +245,13 @@ Each line is a decision made so far, or something knowingly left out.
 - "Publishing as" defaults to whoever is browsing and follows them until a name is picked. Picking a name does not change who is browsing.
 - The preview is `SandboxedPage`, the same containment as a published page, fed the draft as typed and redrawn a quarter of a second after typing stops. Links in it are cancelled and lead nowhere. It shows the raw draft: the server's sanitiser removes more (images, forms), so those can show in the preview as inert boxes and be gone once published.
 - After publishing, the author is taken to the new page with `via: "typed"`.
+- The page a new draft starts with sets its own type (18 pixels, line height 1.6) so the preview reads comfortably. It is the sample author's CSS, like its colours.
 - The editor is a plain `<textarea>` with a line number gutter. Left out: syntax colouring, saving a draft between visits.
 
 ### Nowhere, right hand side
 
-- The word is the first label of the address. Up to three results of `GET /search?q=<word>` are shown; opening one is `via: "search"` with the word as the query. When nothing matches there is one line and no heading.
+- The word is the first label of the address. Up to three results of `GET /search?q=<word>` are shown; opening one is `via: "search"` with the word as the query.
+- When no page mentions the word there is no right hand side at all, no divider and no empty half: the statement and its actions are one centred column on the leaf, ending with one line that says no page mentions the word.
 - The leaf grows with this column and the area scrolls, where part 1 had a fixed height.
 
 ### Toasts
@@ -261,7 +271,7 @@ Each line is a decision made so far, or something knowingly left out.
 
 ### More differences from the B design, on purpose
 
-- The suggestion list has no address row for plain words and no snippets (see "Home and its field").
+- The suggestion list has no address row for plain words: the browser must not guess a top level name (see "Home and its field").
 - Search and History rows are a plain aligned layout with no dotted leaders. The Search header reads "Search of all pages".
 - History's left column lists each loaded day, not "Earlier", and the header says how many visits are loaded.
 - The publish form uses the system's own select for "Publishing as".

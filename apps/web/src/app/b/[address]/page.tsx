@@ -95,7 +95,9 @@ export default async function AddressPage(props: PageProps<"/b/[address]">) {
         address={address}
         word={word}
         mentionCount={results === null ? null : results.length}
-        mentions={word !== "" && results !== null ? <NowhereMentions word={word} results={results} authors={authors} /> : null}
+        mentions={
+          results !== null && results.length > 0 ? <NowhereMentions word={word} results={results} authors={authors} /> : null
+        }
       />
     </Screen>
   );

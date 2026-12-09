@@ -142,6 +142,38 @@ test("restore on return: Back puts the page where it was scrolled to, a fresh vi
   await expect.poll(() => frameScrollY(page)).toBe(left);
 });
 
+test("the address already on screen, typed again: the page is shown again, with no new stop and no new visit", async ({
+  page,
+  request,
+}) => {
+  const {
+    path: [first, second],
+  } = findWalk(await linkGraph(request), 2);
+
+  await openHome(page);
+  const visit = await recorded(page, () => typeAddress(page, first));
+  expect(visit).toMatchObject({ address: first, via: "typed" });
+  await expectPageShown(page, first);
+  await expectAt(page, { address: first, position: "trail 2 of 2", back: true, forward: false });
+
+  const posts: string[] = [];
+  page.on("request", (sent) => {
+    if (sent.method() === "POST" && sent.url().endsWith("/visits")) posts.push(sent.postData() ?? "");
+  });
+  await typeAddress(page, first);
+  // Nothing is on its way that could be waited for, so give a visit time to be sent if one were.
+  await page.waitForTimeout(2000);
+  await expectPageShown(page, first);
+  await expectAt(page, { address: first, position: "trail 2 of 2", back: true, forward: false });
+  await expect(trailPanel(page).locator("ol > li")).toHaveCount(2);
+  expect(posts).toEqual([]);
+
+  // What is done next is recorded as what it is: the typing that went nowhere is not pinned on it.
+  const followed = await recorded(page, () => clickFrameLink(page, second));
+  expect(followed).toMatchObject({ address: second, via: "link", from: first });
+  await expectAt(page, { address: second, position: "trail 3 of 3", back: true, forward: false });
+});
+
 test("refresh keeps the trail and the position; a deep link works and records one visit", async ({ page, request }) => {
   const {
     path: [first, second],

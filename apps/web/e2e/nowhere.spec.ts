@@ -68,6 +68,10 @@ test("nowhere: a dead link and a nonsense address are stops, Back works, and His
   await expect(rows.nth(1)).toContainText(nonsense);
   await expect(rows.nth(1)).toContainText("Nothing at this address");
   await expect(rows.nth(1)).toContainText("Not found");
+  // The tag is two words with a real space between them, and the space has width to show.
+  const notFound = rows.nth(1).getByText("Not found", { exact: true });
+  expect(await notFound.evaluate((element) => element.textContent)).toBe("Not found");
+  expect(await notFound.evaluate((element) => Number.parseFloat(getComputedStyle(element).wordSpacing))).toBeGreaterThan(0);
   await expect(rows.nth(1)).toContainText("Typed");
   await expect(rows.nth(3)).toContainText(dead);
   await expect(rows.nth(3)).toContainText("Not found");
@@ -96,8 +100,10 @@ test("nowhere offers what Search finds for the word in the address", async ({ pa
   await page.getByRole("link", { name: "See all results" }).click();
   await expect(page).toHaveURL(/\/search\?q=tide$/);
 
-  // A word no page uses: one plain line, no heading.
+  // A word no page uses: one plain line, no heading, and no second column at all.
   await typeAddress(page, "zyzzyva.zz");
   await expect(page.getByText("No page mentions zyzzyva either.")).toBeVisible();
   await expect(page.getByRole("heading", { name: /Pages that mention/ })).toHaveCount(0);
+  await expect(page.locator("main section")).toHaveCount(1);
+  await expect(page.getByText("no page uses the word")).toBeVisible();
 });

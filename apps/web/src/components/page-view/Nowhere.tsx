@@ -64,7 +64,7 @@ export function Nowhere({
   word: string;
   /** How many pages use the word, or null when search could not be asked. */
   mentionCount: number | null;
-  /** The "Pages that mention ..." section. See `NowhereMentions`. */
+  /** The "Pages that mention ..." column, or null when no page mentions the word: then there is one column. */
   mentions: ReactNode;
 }) {
   const trail = useTrail();
@@ -77,7 +77,8 @@ export function Nowhere({
       {/* At least as tall as the area, and taller when the mentions need it: then the area scrolls. */}
       <div className="flex h-fit min-h-full min-w-0 flex-1 flex-col border border-rule bg-leaf shadow-leaf">
         <div className="flex flex-1">
-          <section className="min-w-0 flex-1 pt-11 pr-10 pl-12">
+          {/* With nothing to show beside it, the statement takes the leaf alone, in a column of reading width. */}
+          <section className={mentions ? "min-w-0 flex-1 pt-11 pr-10 pl-12" : "mx-auto w-full max-w-[720px] min-w-0 px-12 pt-14"}>
             <div className="text-[11px] leading-4 font-semibold tracking-[0.1em] text-muted uppercase">Nowhere</div>
             <h1 className="mt-2.5 mb-4 font-serif text-[38px] leading-[44px] font-medium tracking-[-0.01em] break-words">
               Nothing lives at{" "}
@@ -137,6 +138,11 @@ export function Nowhere({
               Or type another address above. An address belongs to whoever publishes there first, so this one
               could be yours.
             </p>
+            {word !== "" && mentionCount === 0 && (
+              <p className="mt-2.5 text-[13px] leading-[19px] text-muted">
+                No page mentions <span className="font-semibold text-ink">{word}</span> either.
+              </p>
+            )}
           </section>
           {mentions}
         </div>

@@ -15,7 +15,7 @@ const SHOWN = 3;
  * The right hand side of Nowhere: "Pages that mention seals". `results` is
  * what `GET /search` found for `word` (the first label of the address), best
  * first; the first few are shown. Opening one is a search arrival, with the
- * word as the query. When nothing matches there is one line and no heading.
+ * word as the query. Only drawn when something matches: `Nowhere` stands alone otherwise.
  */
 export function NowhereMentions({
   word,
@@ -28,20 +28,8 @@ export function NowhereMentions({
   authors: Record<string, string>;
 }) {
   const go = useGo();
-  const frame = "mt-11 mb-7 w-[348px] flex-none self-start border-l border-rule pr-9 pl-8";
-
-  if (results.length === 0) {
-    return (
-      <section className={frame}>
-        <p className="text-[13px] leading-[19px] text-muted">
-          No page mentions <span className="font-semibold text-ink">{word}</span> either.
-        </p>
-      </section>
-    );
-  }
-
   return (
-    <section className={frame}>
+    <section className="mt-11 mb-7 w-[348px] flex-none self-start border-l border-rule pr-9 pl-8">
       <h2 className="flex justify-between gap-3 border-b-2 border-ink pb-2 text-[11px] leading-4 font-semibold tracking-[0.1em] text-muted uppercase">
         <span className="min-w-0 break-words">Pages that mention {word}</span>
         <span className="flex-none text-[13px] font-normal tracking-normal normal-case">{countOf(results.length, "page")}</span>

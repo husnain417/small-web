@@ -16,6 +16,11 @@ export function countOf(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+/** "5 pages found", "1 page found", "no pages found": what a search came back with. */
+export function pagesFound(count: number): string {
+  return count === 0 ? "no pages found" : `${countOf(count, "page")} found`;
+}
+
 const NUMBER_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
 
 /** "Ten", "Five", then digits from 13 up. For the sentence under the wordmark. */

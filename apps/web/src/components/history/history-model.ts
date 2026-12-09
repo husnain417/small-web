@@ -40,7 +40,7 @@ export function arrivalDetail(item: Pick<HistoryItem, "via" | "from" | "query">)
     case "history":
       return "reopened from history";
     case "back_forward":
-      return item.from ? `back or forward from ${item.from}` : "back or forward";
+      return item.from ? `came back from ${item.from}` : "came back";
     case "typed":
       return "in the address bar";
   }
@@ -54,6 +54,20 @@ export function filterVisits(items: HistoryItem[], text: string, via: ViaFilter)
       (via === "all" || item.via === via) &&
       (needle === "" || item.address.toLowerCase().includes(needle) || rowTitle(item).toLowerCase().includes(needle)),
   );
+}
+
+/**
+ * The list a person left, brought up to date with the newest page of their
+ * history. Visits made since go on top, and rows in both take what the server
+ * says now (a title, whether a page is there). Null when the two do not meet:
+ * more happened than one page holds, and the list has to start again from it.
+ */
+export function withLatest(kept: HistoryItem[], latest: HistoryItem[]): HistoryItem[] | null {
+  const now = new Map(latest.map((item) => [item.id, item]));
+  const known = new Set(kept.map((item) => item.id));
+  const added = latest.filter((item) => !known.has(item.id));
+  if (added.length === latest.length && latest.length > 0) return null;
+  return [...added, ...kept.map((item) => now.get(item.id) ?? item)];
 }
 
 export interface DayGroup {

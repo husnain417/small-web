@@ -1,9 +1,17 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SiteSummary } from "@/lib/api";
-import { HomeField } from "./HomeField";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SearchResponse, SearchResult, SiteSummary } from "@/lib/api";
 import type { Suggestion } from "./suggestions";
+
+const searchSites = vi.fn<(q: string, signal?: AbortSignal) => Promise<SearchResponse>>();
+
+vi.mock("@/lib/api", async (original) => ({
+  ...(await original<typeof import("@/lib/api")>()),
+  searchSites: (q: string, signal?: AbortSignal) => searchSites(q, signal),
+}));
+
+const { HomeField, SEARCH_DELAY_MS } = await import("./HomeField");
 
 const site = (address: string, title: string): SiteSummary => ({
   address,
@@ -23,7 +31,15 @@ function setup() {
 const activeText = (field: HTMLElement) =>
   document.getElementById(field.getAttribute("aria-activedescendant") ?? "")?.textContent ?? null;
 
-afterEach(cleanup);
+beforeEach(() => {
+  searchSites.mockReset();
+  // Search out of reach unless a test says otherwise: the list is then the title and address matches.
+  searchSites.mockRejectedValue(new Error("out of reach"));
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("HomeField", () => {
   it("is a closed combobox until something is typed", async () => {
@@ -129,5 +145,194 @@ describe("HomeField", () => {
     await user.type(field, "tide");
     const marks = [...document.querySelectorAll("mark")].map((mark) => mark.textContent);
     expect(marks).toEqual(["Tide", "Tide"]);
+  });
+});
+
+const result = (address: string, title: string, word = "tide"): SearchResult => ({
+  address,
+  title,
+  snippet: [
+    { text: "…either side of a low spring ", match: false },
+    { text: word, match: true },
+    { text: ", when the water is still.…", match: false },
+  ],
+  score: 1,
+});
+
+/** A search the test answers when it chooses to. */
+function pendingSearch() {
+  const asked: { q: string; signal?: AbortSignal; answer(results: SearchResult[]): void; fail(): void }[] = [];
+  searchSites.mockImplementation(
+    (q, signal) =>
+      new Promise<SearchResponse>((resolve, reject) => {
+        asked.push({ q, signal, answer: (results) => resolve({ query: q, results }), fail: () => reject(new Error("no")) });
+      }),
+  );
+  return asked;
+}
+
+describe("HomeField asking Search while the person types", () => {
+  function setupTimed() {
+    vi.useFakeTimers();
+    const onChoose = vi.fn<(option: Suggestion) => void>();
+    render(<HomeField sites={sites} onChoose={onChoose} />);
+    const field = screen.getByRole("combobox") as HTMLInputElement;
+    fireEvent.focus(field);
+    const type = (text: string) => fireEvent.change(field, { target: { value: text } });
+    const wait = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+    /** Lets an answered request reach the screen. */
+    const settle = () => act(async () => undefined);
+    const rows = () => screen.getAllByRole("option").map((option) => option.textContent);
+    return { field, onChoose, type, wait, settle, rows };
+  }
+
+  it("waits for a pause in the typing, then asks once for what is in the field", async () => {
+    const asked = pendingSearch();
+    const { type, wait } = setupTimed();
+    type("t");
+    await wait(SEARCH_DELAY_MS - 1);
+    type("ti");
+    await wait(SEARCH_DELAY_MS - 1);
+    type(" tide ");
+    await wait(SEARCH_DELAY_MS - 1);
+    expect(asked).toHaveLength(0);
+    await wait(1);
+    expect(asked.map((request) => request.q)).toEqual(["tide"]);
+    // More space around the same words is not a new question.
+    type("tide  ");
+    await wait(SEARCH_DELAY_MS * 2);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("asks nothing for an empty field", async () => {
+    const asked = pendingSearch();
+    const { type, wait } = setupTimed();
+    type("   ");
+    await wait(SEARCH_DELAY_MS * 2);
+    type("tide");
+    type("");
+    await wait(SEARCH_DELAY_MS * 2);
+    expect(asked).toHaveLength(0);
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+  });
+
+  it("shows the title matches first, then two line rows from Search with the word marked as text", async () => {
+    const asked = pendingSearch();
+    const { type, wait, settle, rows } = setupTimed();
+    type("tide");
+    expect(rows()).toHaveLength(3);
+    expect(screen.getByRole("listbox").textContent).toContain("title or address has these letters");
+    await wait(SEARCH_DELAY_MS);
+    // Still the fallback while the request is on its way.
+    expect(rows()).toHaveLength(3);
+
+    asked[0].answer([
+      result("birdlog.zz", "Morning Bird Log"),
+      result("tidepool.zz", "Tidepool Notes"),
+      result("tideline.zz", "Tide Lines"),
+      result("elsewhere.zz", "<b>Not in the list</b>"),
+    ]);
+    await settle();
+    expect(screen.getByRole("listbox").textContent).toContain("3 of 4 that use the word");
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(4);
+    expect(options[0].textContent).toContain("Morning Bird Log");
+    expect(options[0].textContent).toContain("birdlog.zz, by mara");
+    // The snippet: the word in a <mark>, and the full stop before the closing ellipsis dropped.
+    expect(options[0].querySelector("p")?.textContent).toBe("…either side of a low spring tide, when the water is still…");
+    expect(options[0].querySelector("p mark")?.textContent).toBe("tide");
+    expect(options[3].textContent).toContain("Search every page for tide");
+    expect(document.querySelector("b")).toBeNull();
+  });
+
+  it("drops the answer to a question that is no longer in the field, and gives the request up", async () => {
+    const asked = pendingSearch();
+    const { type, wait, settle, rows } = setupTimed();
+    type("tide");
+    await wait(SEARCH_DELAY_MS);
+    type("bird");
+    expect(asked[0].signal?.aborted).toBe(true);
+    await wait(SEARCH_DELAY_MS);
+    expect(asked.map((request) => request.q)).toEqual(["tide", "bird"]);
+
+    // The answers come back in the wrong order: the later question's first, then the stale one.
+    asked[1].answer([result("birdlog.zz", "Morning Bird Log", "bird")]);
+    await settle();
+    asked[0].answer([result("tidepool.zz", "Tidepool Notes"), result("tideline.zz", "Tide Lines")]);
+    await settle();
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toContain("Morning Bird Log");
+    expect(screen.getByRole("listbox").textContent).toContain("1 of 1 that use the word");
+    expect(screen.getByRole("listbox").textContent).not.toContain("Tidepool Notes");
+  });
+
+  it("keeps the list still while the next answer is on its way, and the highlighted row where it is", async () => {
+    const asked = pendingSearch();
+    const { field, type, wait, settle, rows } = setupTimed();
+    type("tid");
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(activeText(field)).toContain("Tidepool Notes");
+    await wait(SEARCH_DELAY_MS);
+    // Search puts another page above the highlighted one: the highlight stays on its page.
+    asked[0].answer([result("birdlog.zz", "Morning Bird Log"), result("tidepool.zz", "Tidepool Notes")]);
+    await settle();
+    expect(rows()[0]).toContain("Morning Bird Log");
+    expect(activeText(field)).toContain("Tidepool Notes");
+
+    // One more letter: the rows from Search stay until the new answer is in, then give way.
+    type("tide");
+    const before = rows().slice(0, 2);
+    expect(before[0]).toContain("when the water is still");
+    await wait(SEARCH_DELAY_MS);
+    expect(rows().slice(0, 2)).toEqual(before);
+    expect(activeText(field)).toContain("Search every page for tide");
+    asked[1].answer([result("tideline.zz", "Tide Lines")]);
+    await settle();
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toContain("Tide Lines");
+    expect(activeText(field)).toContain("Search every page for tide");
+  });
+
+  it("falls back to the title matches when Search finds nothing or cannot be reached, without a word", async () => {
+    const asked = pendingSearch();
+    const { type, wait, settle, rows } = setupTimed();
+    type("tide");
+    await wait(SEARCH_DELAY_MS);
+    asked[0].answer([result("birdlog.zz", "Morning Bird Log")]);
+    await settle();
+    expect(rows()[0]).toContain("Morning Bird Log");
+
+    type("tidep");
+    await wait(SEARCH_DELAY_MS);
+    asked[1].answer([]);
+    await settle();
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toContain("Tidepool Notes");
+    expect(screen.getByRole("listbox").querySelector("p")).toBeNull();
+
+    type("tide");
+    await wait(SEARCH_DELAY_MS);
+    asked[2].answer([result("birdlog.zz", "Morning Bird Log")]);
+    await settle();
+    type("tid");
+    await wait(SEARCH_DELAY_MS);
+    asked[3].fail();
+    await settle();
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0]).toContain("Tidepool Notes");
+    expect(screen.getByRole("listbox").textContent).toContain("title or address has these letters");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("chooses a row from Search with Enter, by its address", async () => {
+    const asked = pendingSearch();
+    const { field, onChoose, type, wait, settle } = setupTimed();
+    type("tide");
+    await wait(SEARCH_DELAY_MS);
+    asked[0].answer([result("birdlog.zz", "Morning Bird Log")]);
+    await settle();
+    fireEvent.keyDown(field, { key: "ArrowUp" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "page", site: sites[2] }));
   });
 });
