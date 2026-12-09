@@ -1,0 +1,233 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { VIA_ICON, VIA_WORD } from "@/components/frame/arrival-words";
+import { Icon } from "@/components/frame/Icon";
+import { label, listTitle, textLink } from "@/components/frame/styles";
+import { getVisits, type HistoryItem, type SiteSummary } from "@/lib/api";
+import { formatWhen } from "@/lib/format";
+import { usePerson } from "@/lib/person";
+import { useToast } from "@/lib/toast";
+import { searchPath, useGo } from "@/lib/trail";
+import { HomeField } from "./HomeField";
+import { describeWeb, writers } from "./home-model";
+import type { Suggestion } from "./suggestions";
+
+const RECENT = 4;
+const NEWEST = 5;
+
+const heading = `${label} mb-2 flex justify-between leading-5 text-muted`;
+const item = "border-t border-hairline last:border-b";
+const row = "block w-full py-[9px] text-left text-ink";
+const note = "text-[12.5px] leading-[18px] text-muted";
+
+type Recent = { state: "loading" } | { state: "failed" } | { state: "ready"; personId: string; items: HistoryItem[] };
+
+/** "Pick up where you left off": the last few pages whoever is browsing opened. */
+function PickUp() {
+  const { person } = usePerson();
+  const go = useGo();
+  const toast = useToast();
+  const [recent, setRecent] = useState<Recent>({ state: "loading" });
+  const personId = person?.id;
+
+  useEffect(() => {
+    if (!personId) return;
+    let stale = false;
+    getVisits({ personId, limit: RECENT }).then(
+      (page) => {
+        if (!stale) setRecent({ state: "ready", personId, items: page.items });
+      },
+      () => {
+        if (stale) return;
+        setRecent({ state: "failed" });
+        toast.error("History could not be loaded.");
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [personId, toast]);
+
+  let body: ReactNode;
+  if (!person) {
+    body = <p className={`${note} border-t border-hairline pt-3`}>Nobody is browsing, so there is no history to show.</p>;
+  } else if (recent.state === "failed") {
+    body = <p className={`${note} border-t border-hairline pt-3`}>History could not be loaded.</p>;
+  } else if (recent.state === "loading" || recent.personId !== person.id) {
+    body = <p className={`${note} border-t border-hairline pt-3`} aria-busy="true" />;
+  } else if (recent.items.length === 0) {
+    body = (
+      <p className={`${note} border-t border-hairline pt-3`}>
+        {person.name} has not opened a page yet. The pages {person.name} opens will be listed here.
+      </p>
+    );
+  } else {
+    const now = new Date();
+    body = (
+      <>
+        <ul>
+          {recent.items.map((visit) => (
+            <li key={visit.id} className={item}>
+              <button type="button" onClick={() => go(visit.address, { via: "history" })} className={`${row} group`}>
+                {visit.exists ? (
+                  <span className={`block truncate group-hover:underline ${listTitle}`}>{visit.title ?? visit.address}</span>
+                ) : (
+                  <span className="block truncate font-serif text-[17px] leading-[22px] italic group-hover:underline">
+                    Nothing at this address
+                  </span>
+                )}
+                <span className={`flex items-center gap-1.5 ${note}`}>
+                  <span className="min-w-0 truncate font-mono text-[12px]">{visit.address}</span>
+                  <span className="ml-auto flex-none tabular-nums">{formatWhen(visit.at, now)}</span>
+                  <Icon name={VIA_ICON[visit.via]} size={13} />
+                  <span className="w-[42px] flex-none">{VIA_WORD[visit.via]}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className={`${note} mt-3`}>
+          These are {person.name}&rsquo;s. Browse as someone else and this list changes with you.
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <section className="pt-4 pr-7">
+      <h2 className={heading}>
+        Pick up where you left off
+        <Link href="/history" prefetch={false} className={`${textLink} text-[13px] font-normal tracking-normal normal-case`}>
+          All history
+        </Link>
+      </h2>
+      {body}
+    </section>
+  );
+}
+
+/**
+ * Home: what shows when the address bar is empty. One field for both searching
+ * and going somewhere, two shortcuts, and three lists of real data. Everything
+ * that opens an address here is a shortcut the browser offers, so it is
+ * recorded as `typed`; the "left off" rows reopen history and are `history`.
+ */
+export function Home({ sites }: { sites: SiteSummary[] }) {
+  const { people } = usePerson();
+  const go = useGo();
+  const router = useRouter();
+  const toast = useToast();
+  const [listOpen, setListOpen] = useState(false);
+
+  function choose(option: Suggestion) {
+    if (option.kind === "address") go(option.address, { via: "typed" });
+    else if (option.kind === "page") go(option.site.address, { via: "typed" });
+    else router.push(searchPath(option.query));
+  }
+
+  function wander() {
+    if (sites.length === 0) {
+      toast.error("There is no page to wander to yet.");
+      return;
+    }
+    const { address } = sites[Math.floor(Math.random() * sites.length)];
+    toast.show(`Wandered to ${address}`);
+    go(address, { via: "typed" });
+  }
+
+  return (
+    <div className="flex h-full flex-col items-center overflow-auto bg-paper px-10">
+      <h1 className="mt-[60px] font-serif text-[46px] leading-[54px] font-medium tracking-[-0.015em]">The Small Web</h1>
+      <p className="mt-1 font-serif text-[17px] leading-[22px] text-muted italic">{describeWeb(sites)}</p>
+
+      <HomeField sites={sites} onChoose={choose} onOpenChange={setListOpen} />
+
+      <div className="mt-3.5 flex items-center gap-4 text-[14px] leading-[22px]">
+        <button type="button" onClick={wander} className="flex items-center gap-1.5 text-ink hover:underline">
+          <Icon name="compass" size={15} />
+          Wander to a random page
+        </button>
+        <span aria-hidden="true" className="h-3.5 w-px bg-field" />
+        <Link href="/publish" prefetch={false} className="flex items-center gap-1.5 text-ink hover:underline">
+          <Icon name="publish" size={15} />
+          Publish a page
+        </Link>
+      </div>
+
+      {/* Hidden while the suggestion list is open, so nothing reads through or around it. */}
+      <div
+        className={`mt-11 grid w-[1120px] max-w-full flex-none grid-cols-3 border-t border-ink pb-8 ${
+          listOpen ? "invisible" : ""
+        }`}
+      >
+        <PickUp />
+
+        <section className="border-l border-rule px-7 pt-4">
+          <h2 className={heading}>Newly published</h2>
+          {sites.length === 0 ? (
+            <p className={`${note} border-t border-hairline pt-3`}>Nothing has been published yet.</p>
+          ) : (
+            <ul>
+              {sites.slice(0, NEWEST).map((site) => (
+                <li key={site.address} className={item}>
+                  <button type="button" onClick={() => go(site.address, { via: "typed" })} className={`${row} group`}>
+                    <span className={`block truncate group-hover:underline ${listTitle}`}>{site.title}</span>
+                    <span className={`flex justify-between gap-3 ${note}`}>
+                      <span className="min-w-0 truncate font-mono text-[12px]">{site.address}</span>
+                      <span className="flex-none">by {site.author.name}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="border-l border-rule pt-4 pl-7">
+          <h2 className={heading}>Who writes here</h2>
+          {people.length === 0 ? (
+            <p className={`${note} border-t border-hairline pt-3`}>Nobody has a name here yet.</p>
+          ) : (
+            <ul>
+              {writers(people, sites).map(({ person, addresses, count }) => (
+                <li key={person.id} className={`${item} py-[9px]`}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span
+                      className={
+                        addresses.length > 0
+                          ? `truncate ${listTitle}`
+                          : "truncate font-serif text-[17px] leading-[22px] text-muted italic"
+                      }
+                    >
+                      {person.name}
+                    </span>
+                    <span className={`flex-none text-[13px] tabular-nums ${addresses.length > 0 ? "text-body" : "text-muted"}`}>
+                      {count}
+                    </span>
+                  </div>
+                  {addresses.length > 0 ? (
+                    <div className="font-mono text-[11.5px] leading-[18px] text-muted">
+                      {addresses.map((address, at) => (
+                        <span key={address}>
+                          {at > 0 && ", "}
+                          <button type="button" onClick={() => go(address, { via: "typed" })} className="hover:text-ink hover:underline">
+                            {address}
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className={note}>Has a name here, and no page so far.</div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

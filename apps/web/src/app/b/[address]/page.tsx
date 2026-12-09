@@ -23,13 +23,18 @@ export async function generateMetadata(props: PageProps<"/b/[address]">): Promis
   }
 }
 
-async function moreBy(site: SiteSummary): Promise<SiteSummary[]> {
+/** Every site, or none when the list could not be fetched: the page still shows without it. */
+async function allSites(): Promise<SiteSummary[]> {
   try {
-    const sites = await getSites();
-    return sites.filter((other) => other.author.id === site.author.id && other.address !== site.address);
+    return await getSites();
   } catch {
     return [];
   }
+}
+
+async function moreBy(site: SiteSummary): Promise<SiteSummary[]> {
+  const sites = await allSites();
+  return sites.filter((other) => other.author.id === site.author.id && other.address !== site.address);
 }
 
 /** What Search finds for a word, or null when Search could not be asked. */
@@ -70,6 +75,11 @@ export default async function AddressPage(props: PageProps<"/b/[address]">) {
 
   const word = /[\p{L}\p{N}]/u.test(address.split(".")[0]) ? address.split(".")[0] : "";
   const results = await mentionsOf(word);
+  // Search results carry no author, so the names come from the list of sites.
+  const authors =
+    results && results.length > 0
+      ? Object.fromEntries((await allSites()).map((site) => [site.address, site.author.name]))
+      : {};
   return (
     <Screen
       stop={{ kind: "nowhere", address, title: address }}
@@ -85,7 +95,7 @@ export default async function AddressPage(props: PageProps<"/b/[address]">) {
         address={address}
         word={word}
         mentionCount={results === null ? null : results.length}
-        mentions={word !== "" && results !== null ? <NowhereMentions word={word} results={results} /> : null}
+        mentions={word !== "" && results !== null ? <NowhereMentions word={word} results={results} authors={authors} /> : null}
       />
     </Screen>
   );

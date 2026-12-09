@@ -2,8 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { recordVisit } from "@/lib/api";
+import { ApiError, recordVisit } from "@/lib/api";
 import { readCurrentPerson, usePerson } from "@/lib/person";
+import { useToast } from "@/lib/toast";
 import { createGo, type Go } from "./intent";
 import {
   backStop,
@@ -16,6 +17,9 @@ import {
 } from "./model";
 import { SERVER_TRAIL_STATE, getTrailStore, type TrailState } from "./store";
 import type { StopInfo } from "./types";
+
+/** The `errorOnce` key for a visit that could not be saved. */
+const NOT_RECORDED = "visit-not-recorded";
 
 const subscribe = (listener: () => void) => getTrailStore().subscribe(listener);
 const getSnapshot = (): TrailState => getTrailStore().getState();
@@ -77,6 +81,7 @@ export function useGo(): Go {
  */
 export function useStopArrival(stop: StopInfo): void {
   const { people } = usePerson();
+  const toast = useToast();
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const seq = state.arrival?.seq;
   const { kind, address, query, title, author } = stop;
@@ -85,10 +90,20 @@ export function useStopArrival(stop: StopInfo): void {
     getTrailStore().arrive({ kind, address, query, title, author }, (visit) => {
       const person = readCurrentPerson(people);
       if (!person) return;
-      // History is a convenience. A visit that cannot be saved must not break browsing.
-      recordVisit({ ...visit, personId: person.id }).catch(() => {});
+      // History is a convenience. A visit that cannot be saved must not break browsing:
+      // the person is told once, not once per page, until recording works again.
+      recordVisit({ ...visit, personId: person.id }).then(
+        () => toast.clearOnce(NOT_RECORDED),
+        (error: unknown) =>
+          toast.errorOnce(
+            NOT_RECORDED,
+            error instanceof ApiError && error.code === "network_error"
+              ? "The server is out of reach. Visits are not being recorded."
+              : "This visit could not be recorded in History.",
+          ),
+      );
     });
-  }, [seq, kind, address, query, title, author, people]);
+  }, [seq, kind, address, query, title, author, people, toast]);
 }
 
 /**

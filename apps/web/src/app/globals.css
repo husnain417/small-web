@@ -43,6 +43,23 @@
   --shadow-popup: 0 1px 0 #e4ddcf, 0 10px 24px rgb(35 32 27 / 0.16);
   --shadow-pressed: inset 0 -2px 0 #8a3b2e;
   --shadow-here: inset 3px 0 0 #8a3b2e;
+  --shadow-field: 0 1px 0 #e4ddcf; /* the home field at rest */
+  --shadow-focus: 0 0 0 3px rgb(138 59 46 / 0.16); /* the home field in use */
+  --shadow-list: 0 18px 44px rgb(35 32 27 / 0.18); /* the suggestion list */
+  --shadow-preview: 0 10px 24px rgb(35 32 27 / 0.07); /* the publish preview */
+  --shadow-match: inset 0 -2px 0 #8a3b2e; /* under a highlighted match */
+
+  --color-chosen: #f0e8da; /* the highlighted suggestion */
+  --color-white: #ffffff; /* text on the accent button */
+
+  /* A toast slides up as it appears. Only used behind motion-safe. */
+  --animate-toast-in: toast-in 160ms ease-out;
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
 }
 
 @layer base {
@@ -52,7 +69,8 @@
     font-family: var(--font-sans);
   }
 
-  input::placeholder {
+  input::placeholder,
+  textarea::placeholder {
     color: var(--color-faint);
     opacity: 1;
   }
@@ -64,6 +82,8 @@
   a:focus-visible,
   button:focus-visible,
   input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
   iframe:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;

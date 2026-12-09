@@ -2,11 +2,13 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { usePerson } from "@/lib/person";
+import { useToast } from "@/lib/toast";
 import { Icon } from "./Icon";
 
 /** "Browsing as": picks whose visits are recorded and whose history is shown. */
 export function PersonPicker() {
   const { people, person, choose } = usePerson();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -57,6 +59,7 @@ export function PersonPicker() {
                   type="button"
                   onClick={() => {
                     choose(option.id);
+                    if (!selected) toast.show(`Now browsing as ${option.name}`);
                     setOpen(false);
                   }}
                   className={`flex w-full items-baseline justify-between gap-4 px-3 py-1.5 text-left text-[14px] hover:bg-row ${

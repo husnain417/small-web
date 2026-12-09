@@ -9,7 +9,8 @@
     "test": "pnpm --filter api test && pnpm --filter web test",
     "seed": "pnpm --filter api seed",
     "test:web": "pnpm --filter web test",
-    "typecheck:web": "pnpm --filter web typecheck"
+    "typecheck:web": "pnpm --filter web typecheck",
+    "test:e2e": "pnpm --filter web test:e2e"
   },
   "engines": {
     "node": ">=22"

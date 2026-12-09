@@ -74,8 +74,9 @@ export function Nowhere({
 
   return (
     <div className="flex h-full overflow-auto bg-desk px-10 py-9">
-      <div className="flex min-w-0 flex-1 flex-col border border-rule bg-leaf shadow-leaf">
-        <div className="flex min-h-0 flex-1">
+      {/* At least as tall as the area, and taller when the mentions need it: then the area scrolls. */}
+      <div className="flex h-fit min-h-full min-w-0 flex-1 flex-col border border-rule bg-leaf shadow-leaf">
+        <div className="flex flex-1">
           <section className="min-w-0 flex-1 pt-11 pr-10 pl-12">
             <div className="text-[11px] leading-4 font-semibold tracking-[0.1em] text-muted uppercase">Nowhere</div>
             <h1 className="mt-2.5 mb-4 font-serif text-[38px] leading-[44px] font-medium tracking-[-0.01em] break-words">

@@ -14,6 +14,10 @@ const PATHS = {
   arrowLeft: "M13 8H3.5M7 4 3 8l4 4",
   arrowRight: "M3 8h9.5M9 4l4 4-4 4",
   cross: "m4 4 8 8M12 4l-8 8",
+  compass: "M13.75 8a5.75 5.75 0 1 1-11.5 0 5.75 5.75 0 0 1 11.5 0zM10.5 5.5 8.9 8.9 5.5 10.5 7.1 7.1z",
+  filter: "M2.5 4h11M4.5 8h7M6.5 12h3",
+  check: "m3.5 8.5 3 3 6-7",
+  enter: "M13 3.5V8a1.5 1.5 0 0 1-1.5 1.5H3.5M6.5 6.5l-3 3 3 3",
 } as const;
 
 export type IconName = keyof typeof PATHS;

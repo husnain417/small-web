@@ -9,11 +9,11 @@ apps/web/src/
   app/
     layout.tsx            fonts, people, PersonProvider, Toolbar
     globals.css           design tokens (Tailwind v4 @theme), base styles
-    page.tsx              Home (placeholder)
+    page.tsx              Home
     b/[address]/page.tsx  a page, or Nowhere
-    search/page.tsx       Search (placeholder)
-    history/page.tsx      History (placeholder)
-    publish/page.tsx      Publish (placeholder)
+    search/page.tsx       Search
+    history/page.tsx      History
+    publish/page.tsx      Publish
     error.tsx             "out of reach", when the API does not answer
   components/
     frame/                the browser's own chrome
@@ -21,13 +21,29 @@ apps/web/src/
       Screen              strip + content area + trail panel, for one stop
       Strip, TrailPanel, arrival-words, trail-panel-state
       Icon, styles        the icon set and the shared class lists
-      Placeholder         stands in for the screens part 2 builds
+      use-entry-scroll    keeps a screen's scroll offset with its history entry
+    common/
+      Snippet             a search snippet from the API's segments, matches in <mark>
+    home/
+      Home                the wordmark, the field, the two shortcuts, the three lists
+      HomeField           the field as a combobox, with its suggestion list
+      suggestions         what the list offers for a text (pure)
+      home-model          the sentence under the wordmark, who writes here (pure)
+    search/
+      SearchScreen        results, "Pages without this word", the snapshot for a return
+      match-place         "In the title and the text" or "In the text" (pure)
+    history/
+      HistoryScreen       the list, paging, the filter, the chips, jump to a day
+      history-model       filtering, grouping by day, arrival wording (pure)
+    publish/
+      PublishForm         the form and the live preview
+      publish-model       the address note, when Publish is offered, API errors by field (pure)
     page-view/
       SandboxedPage       THE containment boundary (iframe, sandbox, policy, link listener)
       PageView            joins SandboxedPage to go(), the link readout and scroll
       LinkReadout         "This link goes to ..."
       Nowhere             the page for an address with nothing at it
-      NowhereMentions     slot for part 2: "Pages that mention ..."
+      NowhereMentions     "Pages that mention ...", on the right of Nowhere
       AboutThisPage       trail panel section for a page
   lib/
     api/                  the one typed API client: client.ts, types.ts
@@ -40,13 +56,16 @@ apps/web/src/
       store.ts            ties the four together at run time
       hooks.ts            useTrail, useGo, useStopArrival, useEntryData
     person/               who is browsing: PersonProvider, usePerson
+    toast/                ToastProvider and useToast
     local-storage.ts      useStoredValue
-    format.ts             formatDate
+    format.ts             dates, times, day names, counts
+  e2e/                    Playwright tests (see "Tests")
+  playwright.config.ts
 ```
 
 Rules: no `fetch` outside `lib/api`. No colour, font or shadow literal outside `globals.css`. Shared controls come from `components/frame`. Author text (titles, names, link text, hrefs) is printed as React text and nothing else; author HTML goes through `SandboxedPage` and nowhere else.
 
-## Seams for part 2
+## Seams
 
 ### A screen: `Screen`
 
@@ -63,7 +82,7 @@ Every page renders exactly one `Screen` (`components/frame/Screen.tsx`). It draw
 </Screen>
 ```
 
-`stop.kind` is one of `home`, `page`, `nowhere`, `search`, `history`, `publish`. It decides the strip label (`page` is "Author's page, sandboxed", the rest "Not an author's page"), the trail row, and whether a visit is recorded (`page` and `nowhere` only). The four placeholder pages already pass the right `stop` and `facts`: replace the `<Placeholder>` inside and keep the `Screen`.
+`stop.kind` is one of `home`, `page`, `nowhere`, `search`, `history`, `publish`. It decides the strip label (`page` is "Author's page, sandboxed", the rest "Not an author's page"), the trail row, and whether a visit is recorded (`page` and `nowhere` only). Every page passes its own `stop` and `facts`.
 
 For a `search` stop, `stop.query` must be the `q` of the URL (trimmed): the screen is matched to the URL by it.
 
@@ -102,14 +121,43 @@ snapshot.write({ ... });                      // whenever there is something to 
 
 `{ people, person, choose(id) }`. `person` is null only when the API gave no people. History should refetch when `person.id` changes.
 
-### Nowhere's right hand side: `NowhereMentions`
+### Scroll of our own screens: `useEntryScroll(entryKey, ready)`
 
-`components/page-view/NowhereMentions.tsx` receives `word` and the `results` that `GET /search` found for it (already fetched by the page). Part 1 draws the heading and count; the marked block is where the result cards, "See all results" and the closing note go.
+`components/frame/use-entry-scroll.ts`. Put the returned ref on the element that scrolls. `entryKey` is the key of the history entry the screen belongs to (null while the tab is already on another stop), `ready` is true once the rows are on screen. The offset is put back once, then saved while scrolling. Search and History use it.
+
+### Toasts: `useToast()`
+
+```tsx
+const toast = useToast();
+toast.show("Published rye-starter.zz");            // something changed
+toast.error("Not published: a page already lives here");
+toast.errorOnce("visit-not-recorded", "...");      // shown once until clearOnce(key)
+```
+
+One `ToastProvider` in the root layout draws them at the bottom right. Without a provider (a component test) the calls do nothing.
+
+## Screens
+
+- **Home** (`/`). The server fetches `GET /sites` once. The field is a combobox whose rows are worked out in the browser (`suggestions.ts`). "Pick up where you left off" is fetched in the browser for whoever is browsing (`GET /visits?limit=4`) and again when the person changes.
+- **Search** (`/search?q=`). The page passes the trimmed `q`; `SearchScreen` fetches `GET /search` and `GET /sites` in the browser and keeps both with the history entry (`useEntryData` name `search-results`). A return to the entry draws from what was kept.
+- **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`).
+- **Publish** (`/publish`, `?address=` prefills). The preview is `SandboxedPage`, the same component as the page view. API errors are mapped to fields in `publish-model.ts`.
+- **Nowhere**. The page fetches `GET /search?q=<first label>` and, when there are results, `GET /sites` for the author names.
+
+## Tests
+
+- Unit and component tests: Vitest with jsdom, next to the code (`*.test.ts(x)`). `pnpm --filter web test`. `store.test.ts` has a fake tab that behaves like a browser's history; reuse it for new trail behaviour.
+- End to end: Playwright in `apps/web/e2e/`, one Chromium, one worker. `pnpm --filter web test:e2e` (or `pnpm test:e2e` at the root).
+  - The config starts its own API on port 3101 against the database `smallweb_e2e` and its own web dev server on port 3100 pointed at that API. It never uses the development ports or the `smallweb` database. MongoDB must be running (`pnpm db`), and ports 3100 and 3101 must be free.
+  - `global-setup.ts` drops and seeds `smallweb_e2e`; `global-teardown.ts` drops it. `database.ts` refuses any other database name.
+  - `helpers.ts`: an author's page runs no script, so the tests read its frame from our document (same origin) and click in it with the real mouse. Walks are found in the link graph of the seeded pages, not written down.
+  - Specs: `trail` (the recorded walk, restore on return, refresh and deep link), `search`, `nowhere`, `history`, `publish`, `containment`.
+  - `screenshots.spec.ts` is skipped unless `SHOTS_DIR=<folder>` is set; then it writes the seven screens of the design as PNG files.
+  - Playwright is pinned to the version whose Chromium build is the one installed. If the browser is missing: `pnpm --filter web exec playwright install chromium`.
 
 ### Other things to know
 
 - The publish page receives `?address=` from Nowhere.
-- `TrailPanel` shows "search results" under a search stop. To show "4 pages found" as in the design, add a field to `StopInfo` and pass it from the search page.
+- `TrailPanel` shows "search results" under a search stop, not a count: the count is known only in the browser, after the stop has been named.
 - The toolbar's search field shows the `q` of the URL on `/search`.
-- `VIA_ICON` and `VIA_WORD` in `components/frame/arrival-words.tsx` are the glyph and word for each `via`; History should use them.
-- Tests are Vitest with jsdom, next to the code (`*.test.ts(x)`). `store.test.ts` has a fake tab that behaves like a browser's history; reuse it for new trail behaviour.
+- `VIA_ICON` and `VIA_WORD` in `components/frame/arrival-words.tsx` are the glyph and word for each `via`. History has its own word list (`ARRIVED_WORD`), because a recorded return does not say whether it was Back or Forward.

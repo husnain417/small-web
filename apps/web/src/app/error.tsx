@@ -1,12 +1,16 @@
 "use client";
 
+import { useEffect } from "react";
 import { Strip } from "@/components/frame/Strip";
+import { useToast } from "@/lib/toast";
 
 /**
  * Shown under the toolbar when a page could not be put together, most often
  * because the API is not running. It is not a stop and records nothing.
  */
 export default function ErrorPage({ retry }: { error: unknown; retry: () => void }) {
+  const toast = useToast();
+  useEffect(() => toast.errorOnce("out-of-reach", "The Small Web server did not answer."), [toast]);
   return (
     <>
       <Strip
@@ -23,7 +27,10 @@ export default function ErrorPage({ retry }: { error: unknown; retry: () => void
         </p>
         <button
           type="button"
-          onClick={() => retry()}
+          onClick={() => {
+            toast.clearOnce("out-of-reach");
+            retry();
+          }}
           className="mt-6 h-[34px] rounded-md border border-field bg-leaf px-3 text-[14px] font-medium hover:bg-row"
         >
           Try again

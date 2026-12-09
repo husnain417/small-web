@@ -28,3 +28,19 @@ export const label = "text-label uppercase";
 
 /** A title that underlines on hover, used for stops and page links in panels. */
 export const titleLink = "text-left text-ink hover:underline";
+
+/** A small boxed tag: "In the text", "Address", "Not found". Add a border and text colour. */
+export const tag =
+  "flex-none rounded-[3px] border px-1.5 py-px text-[10.5px] leading-4 font-semibold tracking-[0.08em] whitespace-nowrap uppercase";
+
+/** A highlighted match, in a title or a snippet. */
+export const matchMark = "bg-mark text-ink shadow-match";
+
+/** A text field's box on the browser's own pages (History filter, Publish). */
+export const formField = "rounded-md border border-field bg-leaf focus-within:border-dash";
+
+/** A row of author text in a list: a serif title that underlines on hover. */
+export const listTitle = "font-serif text-[17px] leading-[22px] font-medium";
+
+/** A link in running text of ours. */
+export const textLink = "text-accent underline hover:text-accent-dark";

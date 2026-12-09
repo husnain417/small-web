@@ -192,4 +192,84 @@ Each line is a decision made so far, or something knowingly left out.
 - Opening a link in a new tab from inside a page (modified or middle click) does nothing.
 - Without the Navigation API there is no trail list, no drop detection, and an address visited twice in a row is recorded once.
 - Scroll is restored for the page view only. The browser's own pages restore what they need through `useEntryData` in part 2.
-- No end to end tests in part 1. The behaviours above were checked by hand in headless Chromium; part 2 adds browser tests.
+
+### Home and its field
+
+- Home fetches `GET /sites` once on the server. Everything the field offers while typing is worked out in the browser from that list: no request per keystroke.
+- The rows, in order: "Go to the address ..." when the text looks like an address (it has a dot and no spaces), up to three pages whose title or address contains the text, and always last "Search every page for ...".
+- The highlighted row before any arrow key is the address row when the text looks like an address, otherwise the search row. So Enter on words searches and Enter on an address goes there.
+- "a page lives there" compares the typed text, lowercased, with the list of addresses. The web app does not normalise addresses, so `HTTP://Tidepool.zz/` says "nothing lives there yet" and still opens the page.
+- Page rows show title, address and author. Left out: the snippet the design shows in these rows, because a snippet needs a search request per keystroke. The typed letters are marked in the title instead.
+- It is a combobox (`role="combobox"` on the field, `listbox` and `option` on the list, `aria-activedescendant`). Arrow keys wrap, Enter chooses, Escape closes and keeps the text, a click chooses.
+- While the list is open the three lists under it are hidden, so nothing reads through or around the list.
+- "Wander", "Newly published", the addresses under "Who writes here" and the page rows of the list are shortcuts the browser offers, so they are recorded as `typed`, by the same rule as "More by this author". "Pick up where you left off" reopens history and is `history`.
+- The sentence under the wordmark counts the sites and the people who have at least one page.
+
+### Search
+
+- The words come from the URL. The results are fetched in the browser, not on the server, so that a return can skip the request altogether.
+- Restore on return: the results and the list of sites of a search are kept with its history entry in `sessionStorage`. Arriving at that entry again by Back, Forward or a trail jump draws from what was kept and asks nothing, so the person sees the list they left even if pages were published meanwhile. The scroll offset is kept with the entry too. A new search is a new entry and asks the server. A reload asks again.
+- Searching the same words again from the results page does not make a new stop (the router does not push the URL it is already on), so it shows the same list. Reload to ask again.
+- The tag on a result is worked out from the title, because the API does not say where it matched: "In the title and the text" when a query word is in the title and the snippet has a marked word, "In the title" when nothing is marked in the snippet, otherwise "In the text". A query word counts as in the title when the title contains its letters, which is looser than the index (it matches whole words by their stem).
+- The snippet is printed from the API's segments as React text, matches inside `<mark>`. Nothing is parsed as HTML.
+- A search result has no author in the API, so author names come from `GET /sites`.
+- "Pages without this word" is `GET /sites` minus the results. Opening one is recorded as `typed`: it is not a result of the search.
+- Left out: paging. The API returns 20 results at most.
+- Left out: the count under the search stop in the trail panel ("4 pages found" in the design).
+
+### History
+
+- Fetched in the browser for whoever is browsing, 50 at a time with the API cursor. The next page is asked for when the end of the list comes within 400 pixels of view. The list ends with a plain line that says how many visits there are in all.
+- The filter field and the "Arrived by" chips narrow the rows already loaded. They do not ask the server, because the API has no filter. Limit: a match in a page not yet loaded is not shown until that page loads. While a filter leaves the end of the list in view, older pages keep loading, so a filter ends up looking through the whole history.
+- "Jump to a day" lists the days of the loaded, filtered rows with their counts.
+- Days and times are in the person's own time zone (publish dates stay in UTC). They are only rendered in the browser.
+- A recorded `back_forward` visit does not say which way, so the row says "Returned" and "back or forward from X", not "Back".
+- A row whose address has nothing at it now says "Nothing at this address" with a NOT FOUND tag. `exists` and `title` describe the address now, not at the time of the visit.
+- Opening a row is `go(address, { via: "history" })`: a new arrival and a new stop, never a traversal.
+- On a return to the History entry the list is drawn as it was left (rows, filters, scroll offset), from `sessionStorage`, up to 500 rows. So the visit made by opening a row is not in the list after Back. Opening History again, or reloading, fetches it fresh.
+- Switching the person reloads the list for that person from the top.
+
+### Publish
+
+- The browser checks only what is plain to see while typing: a space or a missing dot in the address, an address already in the list of sites, an empty title, empty HTML. The Publish button is offered only then.
+- The server is the authority. The web app does not re-implement the address rules, the title rules or the size limit. A refusal is mapped to the field it belongs under: `address_taken` and `invalid_address` under the address, `empty_page` and `payload_too_large` under the HTML, `no_such_person` under the name, each `validation_failed` detail under its field. Anything else, and a server that cannot be reached, is shown above the button. The same is said in an error toast. Nothing typed is cleared.
+- An address the server said was taken is remembered for the rest of the visit to the form, so the note and the button agree with the server.
+- "Publishing as" defaults to whoever is browsing and follows them until a name is picked. Picking a name does not change who is browsing.
+- The preview is `SandboxedPage`, the same containment as a published page, fed the draft as typed and redrawn a quarter of a second after typing stops. Links in it are cancelled and lead nowhere. It shows the raw draft: the server's sanitiser removes more (images, forms), so those can show in the preview as inert boxes and be gone once published.
+- After publishing, the author is taken to the new page with `via: "typed"`.
+- The editor is a plain `<textarea>` with a line number gutter. Left out: syntax colouring, saving a draft between visits.
+
+### Nowhere, right hand side
+
+- The word is the first label of the address. Up to three results of `GET /search?q=<word>` are shown; opening one is `via: "search"` with the word as the query. When nothing matches there is one line and no heading.
+- The leaf grows with this column and the area scrolls, where part 1 had a fixed height.
+
+### Toasts
+
+- One provider in the root layout, one `useToast()` hook, no library. A toast is a short line at the bottom right, clear of the link readout at the bottom left.
+- It leaves by itself after 4 seconds, waits while the pointer or keyboard focus is on it, and has a close button. Several stack, oldest on top. The list is an `aria-live="polite"` region. The slide in is behind `prefers-reduced-motion`.
+- A toast is shown when something changed or failed: page published, publish refused (with the reason), now browsing as a name, publishing as a name, wandered to an address, history or search could not be loaded.
+- A visit that cannot be recorded is said once, not once per page, until a visit is recorded again. The same for "the server did not answer".
+- Typing, navigating and opening pages do not toast.
+
+### End to end tests
+
+- Playwright drives a real Chromium against the web dev server and a real API, on ports 3100 and 3101 and the database `smallweb_e2e`, so a run cannot touch a development server or the development data. Not `next build`: the dev server is what the suite starts.
+- The global setup drops and seeds the database, the teardown drops it. The API's own driver is used for the drop; the web app has no database dependency.
+- What they prove: the trail (counter, panel, Back and Forward states) through a walk, a branch and a reload; scroll restore inside the frame; the search snapshot; Nowhere as a stop and in History; the recorded `via`, `from` and `query` of every kind of arrival, read from the request the app sends; history paging; publishing a hostile page and its containment; the frame's sandbox and policy; agreement with the real Back button; one visit per arrival and none for a reload.
+- What they do not prove: other browsers (the Navigation API fallback has unit tests only), the production build, behaviour when the API is down, and screen reader output.
+
+### More differences from the B design, on purpose
+
+- The suggestion list has no address row for plain words and no snippets (see "Home and its field").
+- Search and History rows are a plain aligned layout with no dotted leaders. The Search header reads "Search of all pages".
+- History's left column lists each loaded day, not "Earlier", and the header says how many visits are loaded.
+- The publish form uses the system's own select for "Publishing as".
+- A page with no background of its own is drawn on white, like in any browser. Part 1 wrote `bg-white` on the frame but the palette had no white, so it showed the paper colour.
+
+### Knowingly left out in part 2
+
+- "Pick up where you left off" and History appear after hydration, because who is browsing is only known in the browser.
+- The History filter is not sent to the server and does not survive a reload.
+- No retry button on a failed search or a failed first page of history: reload.
+- Toasts are not kept across a full page load.

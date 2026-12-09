@@ -3,6 +3,7 @@ import { IBM_Plex_Mono, Newsreader, Source_Sans_3 } from "next/font/google";
 import { Toolbar } from "@/components/frame/Toolbar";
 import { getPeople, type Person } from "@/lib/api";
 import { PersonProvider } from "@/lib/person";
+import { ToastProvider } from "@/lib/toast";
 import "./globals.css";
 
 const newsreader = Newsreader({
@@ -40,7 +41,7 @@ async function loadPeople(): Promise<Person[]> {
 /**
  * The browser frame. The toolbar is here, so it is the same on every route.
  * Each page renders `Screen`, which adds the strip, the content area and the
- * trail panel under it.
+ * trail panel under it. Toasts are drawn here too, once, above everything.
  */
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const people = await loadPeople();
@@ -50,10 +51,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       className={`${newsreader.variable} ${sourceSans.variable} ${plexMono.variable}`}
     >
       <body className="flex h-dvh flex-col overflow-hidden antialiased">
-        <PersonProvider people={people}>
-          <Toolbar />
-          {children}
-        </PersonProvider>
+        <ToastProvider>
+          <PersonProvider people={people}>
+            <Toolbar />
+            {children}
+          </PersonProvider>
+        </ToastProvider>
       </body>
     </html>
   );
