@@ -24,6 +24,7 @@ apps/web/src/
       Strip, TrailPanel, arrival-words, trail-panel-state
       Icon, styles        the icon set and the shared class lists
       use-entry-scroll    keeps a screen's scroll offset with its history entry
+    ui/                   Skeleton, Spinner, EmptyState: the loading, empty and error pieces
     common/
       Snippet             a search snippet from the API's segments, matches in <mark>; tidySnippet
     home/
@@ -158,6 +159,20 @@ One `ToastProvider` in the root layout draws them at the bottom right. Without a
 - **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`); on a return it is drawn from there, then the newest page is fetched and merged in (`withLatest`).
 - **Publish** (`/publish`, `?address=` prefills). The preview is `SandboxedPage`, the same component as the page view. API errors are mapped to fields in `publish-model.ts`.
 - **Nowhere**. The page fetches `GET /search?q=<first label>` and, when there are results, `GET /sites` for the author names. With no results `Nowhere` gets `mentions={null}` and draws one column.
+
+## Loading, empty and error states
+
+Every region that waits for data ends in content, an empty state or an error. The pieces are in `components/ui` and are the only ones to use:
+
+- `Skeleton`, `SkeletonLines` and the `Loading` wrapper (`Skeleton.tsx`). `Loading` sets `aria-busy`, carries a "Loading" label for screen readers and stays invisible for 150 ms (`animate-appear`), so a fast answer never flashes a skeleton. The shimmer is behind `motion-safe`. Shape the bars like what replaces them.
+- `Spinner` for a button, a field or a "loading more" row.
+- `EmptyState` (title, one line of help, optional action; `size="line"` in a column or panel) and `ErrorState` (the same with "Try again", `role="alert"`). A screen keeps an `attempt` counter in its fetch effect's dependencies for the retry.
+
+Route level: each route has a `loading.tsx` that draws `RouteLoading` (`components/frame`): the strip in a neutral state, the route's skeleton (`HomeLoading`, `SearchLoading`, `HistoryLoading`, `PublishLoading`, `PageSkeleton`) and the trail panel's place. Because `/b/[address]` now streams, its redirect to the normalised address reaches the browser as a client side replace (status 200), not as an HTTP 307.
+
+`NavigationProgress` (in the toolbar) draws a thin line while a navigation is pending. `lib/navigation-progress.ts` holds the state: it starts on a click on a link of ours, in `go()` and in the field's own pushes, ends when the tab reaches another entry or path, and gives up after 8 s.
+
+People arrive with the root layout from the server, so the person picker and the Publish author list have no loading state: with no people they are disabled and say "nobody".
 
 ## Tests
 

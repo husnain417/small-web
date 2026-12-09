@@ -6,6 +6,8 @@ import { VIA_ICON, VIA_WORD } from "@/components/frame/arrival-words";
 import { Icon } from "@/components/frame/Icon";
 import { Omnibox } from "@/components/frame/Omnibox";
 import { label, listTitle, textLink } from "@/components/frame/styles";
+import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
+import { Loading, Skeleton } from "@/components/ui/Skeleton";
 import { getVisits, type HistoryItem, type SiteSummary } from "@/lib/api";
 import { formatWhen } from "@/lib/format";
 import { usePerson } from "@/lib/person";
@@ -21,6 +23,22 @@ const item = "border-t border-hairline last:border-b";
 const row = "block w-full py-[9px] text-left text-ink";
 const note = "text-[12.5px] leading-[18px] text-muted";
 
+/** Rows on their way, in the measures of a row of the three lists. */
+function RowsSkeleton({ count }: { count: number }) {
+  return (
+    <Loading>
+      <ul>
+        {Array.from({ length: count }, (_, at) => (
+          <li key={at} className={`${item} py-[9px]`}>
+            <Skeleton className={`mt-1 h-[14px] ${at % 2 === 0 ? "w-3/4" : "w-3/5"}`} />
+            <Skeleton className="mt-[9px] mb-1 h-[10px] w-2/5" />
+          </li>
+        ))}
+      </ul>
+    </Loading>
+  );
+}
+
 type Recent = { state: "loading" } | { state: "failed" } | { state: "ready"; personId: string; items: HistoryItem[] };
 
 /** "Pick up where you left off": the last few pages whoever is browsing opened. */
@@ -29,6 +47,8 @@ function PickUp() {
   const go = useGo();
   const toast = useToast();
   const [recent, setRecent] = useState<Recent>({ state: "loading" });
+  /** Counts "Try again", so the list is asked for once more. */
+  const [attempt, setAttempt] = useState(0);
   const personId = person?.id;
 
   useEffect(() => {
@@ -47,21 +67,26 @@ function PickUp() {
     return () => {
       stale = true;
     };
-  }, [personId, toast]);
+  }, [personId, toast, attempt]);
 
   let body: ReactNode;
   if (!person) {
-    body = <p className={`${note} border-t border-hairline pt-3`}>Nobody is browsing, so there is no history to show.</p>;
+    body = <EmptyState size="line" title="Nobody is browsing, so there is no history to show." />;
   } else if (recent.state === "failed") {
-    body = <p className={`${note} border-t border-hairline pt-3`}>History could not be loaded.</p>;
-  } else if (recent.state === "loading" || recent.personId !== person.id) {
-    body = <p className={`${note} border-t border-hairline pt-3`} aria-busy="true" />;
-  } else if (recent.items.length === 0) {
     body = (
-      <p className={`${note} border-t border-hairline pt-3`}>
-        {person.name} has not opened a page yet. The pages {person.name} opens will be listed here.
-      </p>
+      <ErrorState
+        size="line"
+        title="History could not be loaded."
+        onRetry={() => {
+          setRecent({ state: "loading" });
+          setAttempt((was) => was + 1);
+        }}
+      />
     );
+  } else if (recent.state === "loading" || recent.personId !== person.id) {
+    body = <RowsSkeleton count={RECENT} />;
+  } else if (recent.items.length === 0) {
+    body = <EmptyState size="line" title="Nothing yet." help="Pages you open will appear here." />;
   } else {
     const now = new Date();
     body = (
@@ -159,7 +184,7 @@ export function Home({ sites }: { sites: SiteSummary[] }) {
         <section className="border-l border-rule px-7 pt-4">
           <h2 className={heading}>Newly published</h2>
           {sites.length === 0 ? (
-            <p className={`${note} border-t border-hairline pt-3`}>Nothing has been published yet.</p>
+            <EmptyState size="line" title="Nothing has been published yet." />
           ) : (
             <ul>
               {sites.slice(0, NEWEST).map((site) => (
@@ -180,7 +205,7 @@ export function Home({ sites }: { sites: SiteSummary[] }) {
         <section className="border-l border-rule pt-4 pl-7">
           <h2 className={heading}>Who writes here</h2>
           {people.length === 0 ? (
-            <p className={`${note} border-t border-hairline pt-3`}>Nobody has a name here yet.</p>
+            <EmptyState size="line" title="Nobody has a name here yet." />
           ) : (
             <ul>
               {writers(people, sites).map(({ person, addresses, count }) => (
@@ -217,6 +242,31 @@ export function Home({ sites }: { sites: SiteSummary[] }) {
               ))}
             </ul>
           )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** Home while the server fetches the sites: the wordmark, the field's place and the three lists as skeleton rows. */
+export function HomeLoading() {
+  return (
+    <div className="flex h-full flex-col items-center overflow-hidden px-10">
+      <div className="mt-[60px] font-serif text-[46px] leading-[54px] font-medium tracking-[-0.015em]">The Small Web</div>
+      <Skeleton className="mt-[9px] mb-1 h-[14px] w-[320px]" />
+      <Skeleton className="mt-6 h-14 w-[640px] max-w-full flex-none rounded-lg" />
+      <div className="mt-[94px] grid w-[1120px] max-w-full flex-none grid-cols-3 border-t border-ink pb-8">
+        <section className="pt-4 pr-7">
+          <h2 className={heading}>Pick up where you left off</h2>
+          <RowsSkeleton count={RECENT} />
+        </section>
+        <section className="border-l border-rule px-7 pt-4">
+          <h2 className={heading}>Newly published</h2>
+          <RowsSkeleton count={NEWEST} />
+        </section>
+        <section className="border-l border-rule pt-4 pl-7">
+          <h2 className={heading}>Who writes here</h2>
+          <RowsSkeleton count={RECENT} />
         </section>
       </div>
     </div>

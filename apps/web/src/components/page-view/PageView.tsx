@@ -2,8 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getTrailStore, useGo, useTrail } from "@/lib/trail";
+import { PageSkeleton } from "@/components/frame/RouteLoading";
+import { Loading } from "@/components/ui/Skeleton";
 import { LinkReadout } from "./LinkReadout";
 import { SandboxedPage } from "./SandboxedPage";
+
+/** The longest the frame is kept out of sight if its document never says it has loaded. */
+const FRAME_WAIT_MS = 1500;
 
 /**
  * An author's page in the content area. It joins the sandboxed frame to the
@@ -15,6 +20,12 @@ export function PageView({ address, title, html }: { address: string; title: str
   const go = useGo();
   const trail = useTrail();
   const [hovered, setHovered] = useState<string | null>(null);
+  /** False until the frame's document has loaded, or a moment has passed: until then the frame is kept out of sight. */
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDrawn(true), FRAME_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // The history entry this view belongs to. During a Back or Forward the trail
   // is already on another stop while this view is still up, so it is only set
@@ -52,18 +63,27 @@ export function PageView({ address, title, html }: { address: string; title: str
   }, [key, restore, save]);
 
   return (
-    <div className="relative h-full">
-      <SandboxedPage
-        html={html}
-        title={title}
-        onFollow={(href, text) => go(href, { via: "link", linkText: text || undefined })}
-        onHover={setHovered}
-        onReady={(scroll) => {
-          scrollTo.current = scroll;
-          restore();
-        }}
-        onScroll={save}
-      />
+    <div className="relative h-full bg-paper">
+      {/* No empty white box while the frame's document loads: skeleton lines on paper until it is there. */}
+      {!drawn && (
+        <Loading label="Loading the page" className="absolute inset-0">
+          <PageSkeleton />
+        </Loading>
+      )}
+      <div className={drawn ? "h-full" : "h-full opacity-0"}>
+        <SandboxedPage
+          html={html}
+          title={title}
+          onFollow={(href, text) => go(href, { via: "link", linkText: text || undefined })}
+          onHover={setHovered}
+          onReady={(scroll) => {
+            scrollTo.current = scroll;
+            restore();
+            setDrawn(true);
+          }}
+          onScroll={save}
+        />
+      </div>
       <LinkReadout href={hovered} />
     </div>
   );

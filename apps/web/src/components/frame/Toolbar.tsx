@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { useTrail } from "@/lib/trail";
 import { Icon, type IconName } from "./Icon";
+import { NavigationProgress } from "./NavigationProgress";
 import { Omnibox } from "./Omnibox";
 import { restValue } from "./omnibox-model";
 import { PersonPicker } from "./PersonPicker";
@@ -106,7 +107,7 @@ export function Toolbar() {
   const trail = useTrail();
 
   return (
-    <header className="flex h-[52px] flex-none items-center gap-2 border-b border-rule bg-bar px-4 text-[14px] text-ink">
+    <header className="relative flex h-[52px] flex-none items-center gap-2 border-b border-rule bg-bar px-4 text-[14px] text-ink">
       <StepButton
         icon="back"
         name="Back"
@@ -143,6 +144,7 @@ export function Toolbar() {
       <TrailToggle />
       <span aria-hidden="true" className={toolDivider} />
       <PersonPicker />
+      <NavigationProgress />
     </header>
   );
 }

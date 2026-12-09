@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Snippet } from "@/components/common/Snippet";
 import { label, matchMark, tag } from "@/components/frame/styles";
 import { useEntryScroll } from "@/components/frame/use-entry-scroll";
+import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
+import { Loading, Skeleton } from "@/components/ui/Skeleton";
 import { splitMatch } from "@/components/frame/omnibox-model";
 import { getSites, searchSites, type SearchResult, type SiteSummary } from "@/lib/api";
 import { countOf } from "@/lib/format";
@@ -49,9 +51,20 @@ function Results({ snapshot }: { snapshot: SearchSnapshot }) {
   return (
     <>
       {results.length === 0 ? (
-        <p className="border-b border-ink py-5 font-serif text-[18px] leading-7 text-body">
-          No page uses {queryWordsText(query)}. Search looks for whole words, in titles and in the text.
-        </p>
+        <EmptyState
+          className="border-ink"
+          title={
+            /\s/.test(query.trim()) ? (
+              <>No page uses any of the words {query}</>
+            ) : (
+              <>
+                No page uses the word <span className="italic">{query}</span>
+              </>
+            )
+          }
+          help="Search looks for whole words, in titles and in the text. Try fewer or different words."
+          action={{ label: "Back to Home", href: "/" }}
+        />
       ) : (
         <ol aria-label="Results">
           {results.map((result, at) => (
@@ -108,8 +121,41 @@ function Results({ snapshot }: { snapshot: SearchSnapshot }) {
   );
 }
 
-function queryWordsText(query: string): string {
-  return /\s/.test(query.trim()) ? "any of these words" : "this word";
+/** Results on their way: a few rows in the measures of a result. */
+function ResultsSkeleton() {
+  return (
+    <Loading label="Reading every page">
+      {Array.from({ length: 4 }, (_, at) => (
+        <div key={at} className="flex gap-3.5 border-b border-hairline pt-3 pb-[11px]">
+          <Skeleton className="mt-2 h-3 w-[22px] flex-none" />
+          <div className="min-w-0 flex-1">
+            <div className="flex h-7 items-center justify-between gap-3">
+              <Skeleton className={`h-[18px] ${at % 2 === 0 ? "w-2/5" : "w-1/3"}`} />
+              <Skeleton className="h-3 w-[180px]" />
+            </div>
+            <div className="mt-[3px] flex h-6 items-center">
+              <Skeleton className={`h-[13px] ${at % 2 === 0 ? "w-11/12" : "w-4/5"}`} />
+            </div>
+          </div>
+        </div>
+      ))}
+    </Loading>
+  );
+}
+
+/** Search while its route is on its way: the heading's place and the result skeletons. */
+export function SearchLoading() {
+  return (
+    <div className="h-full overflow-hidden px-14 pt-6">
+      <div className="border-b-2 border-ink pb-2.5">
+        <div className="text-[11px] leading-4 font-semibold tracking-[0.1em] text-muted uppercase">Search of all pages</div>
+        <div className="mt-0.5 flex h-[44px] items-center">
+          <Skeleton className="h-7 w-[240px]" />
+        </div>
+      </div>
+      <ResultsSkeleton />
+    </div>
+  );
 }
 
 /**
@@ -121,6 +167,8 @@ export function SearchScreen({ query }: { query: string }) {
   const trail = useTrail();
   const toast = useToast();
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  /** Counts "Try again", so the search is asked once more. */
+  const [attempt, setAttempt] = useState(0);
 
   // The entry this screen belongs to. Null while the tab is already on another stop.
   const current = trail.current;
@@ -155,7 +203,7 @@ export function SearchScreen({ query }: { query: string }) {
       },
     );
     return () => gaveUp.abort();
-  }, [entryKey, query, toast]);
+  }, [entryKey, query, toast, attempt]);
 
   const snapshot = load.status === "ready" ? load.snapshot : null;
   const scroller = useEntryScroll<HTMLDivElement>(entryKey, snapshot !== null);
@@ -183,19 +231,24 @@ export function SearchScreen({ query }: { query: string }) {
       </div>
 
       {query === "" ? (
-        <p className="py-5 font-serif text-[18px] leading-7 text-body">
-          Type a word or two in the field above. Search reads every word of every page, titles included.
-        </p>
+        <EmptyState
+          title="Type a word or two in the field above"
+          help="Search reads every word of every page, titles included."
+          action={{ label: "Back to Home", href: "/" }}
+        />
       ) : load.status === "failed" ? (
-        <p role="alert" className="py-5 font-serif text-[18px] leading-7 text-body">
-          Search could not be reached, so there is nothing to show. Reload the page to try again.
-        </p>
+        <ErrorState
+          title="Search could not be reached"
+          help="Nothing was searched, so there is nothing to show."
+          onRetry={() => {
+            setLoad({ status: "loading" });
+            setAttempt((was) => was + 1);
+          }}
+        />
       ) : snapshot ? (
         <Results snapshot={snapshot} />
       ) : (
-        <p aria-busy="true" className="py-5 font-serif text-[18px] leading-7 text-muted italic">
-          Reading every page…
-        </p>
+        <ResultsSkeleton />
       )}
     </div>
   );

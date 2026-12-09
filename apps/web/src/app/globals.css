@@ -60,6 +60,45 @@
       transform: translateY(6px);
     }
   }
+
+  /* Loading states (components/ui). A skeleton waits 150 ms before it shows, so fast answers never flash one. */
+  --animate-appear: appear 1ms linear 150ms both;
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+  /* The light that crosses a skeleton bar. Only used behind motion-safe. */
+  --animate-shimmer: shimmer 1.8s ease-in-out infinite;
+  @keyframes shimmer {
+    from {
+      background-position: -100% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+  /* The line under the toolbar while a navigation is pending. Only used behind motion-safe. */
+  --animate-progress: progress 1.4s ease-in-out infinite;
+  @keyframes progress {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+}
+
+@layer components {
+  /* A skeleton bar's surface: a quiet block, with a soft light crossing it when motion is allowed. */
+  .skeleton {
+    background-color: var(--color-hairline);
+    background-image: linear-gradient(90deg, transparent, var(--color-leaf), transparent);
+    background-repeat: no-repeat;
+    background-size: 50% 100%;
+    background-position: -100% 0;
+  }
 }
 
 @layer base {

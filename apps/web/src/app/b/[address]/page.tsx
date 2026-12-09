@@ -32,8 +32,14 @@ async function allSites(): Promise<SiteSummary[]> {
   }
 }
 
-async function moreBy(site: SiteSummary): Promise<SiteSummary[]> {
-  const sites = await allSites();
+/** The author's other pages, or null when the list could not be fetched. */
+async function moreBy(site: SiteSummary): Promise<SiteSummary[] | null> {
+  let sites: SiteSummary[];
+  try {
+    sites = await getSites();
+  } catch {
+    return null;
+  }
   return sites.filter((other) => other.author.id === site.author.id && other.address !== site.address);
 }
 

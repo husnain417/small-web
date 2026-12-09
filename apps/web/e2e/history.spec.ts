@@ -102,7 +102,7 @@ test("history: every way of arriving is listed newest first, a row reopens by Hi
   await expect(page.getByRole("heading", { level: 1 })).toContainText(`every page ${other.name} has opened`);
   const theirs = await getVisits(request, other.id, 5);
   if (theirs.length === 0) {
-    await expect(page.getByText(`${other.name} has not opened a page yet.`)).toBeVisible();
+    await expect(page.getByText(`${other.name} has not opened a page yet`)).toBeVisible();
   } else {
     await expect(rows.first()).toContainText(theirs[0].address);
     for (const [at, visit] of theirs.entries()) await expect(rows.nth(at)).toContainText(visit.address);

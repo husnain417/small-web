@@ -1,6 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { label, titleLink } from "@/components/frame/styles";
+import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
 import type { SiteSummary } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useGo } from "@/lib/trail";
@@ -19,8 +21,9 @@ function Row({ term, children }: { term: string; children: React.ReactNode }) {
  * lives and what else they wrote. All of it comes from the API, not from the
  * page, and is printed as text.
  */
-export function AboutThisPage({ site, moreByAuthor }: { site: SiteSummary; moreByAuthor: SiteSummary[] }) {
+export function AboutThisPage({ site, moreByAuthor }: { site: SiteSummary; moreByAuthor: SiteSummary[] | null }) {
   const go = useGo();
+  const router = useRouter();
   return (
     <>
       <h2 className={`${label} mt-[26px] border-b border-ink pb-1.5 text-muted`}>About this page</h2>
@@ -35,9 +38,19 @@ export function AboutThisPage({ site, moreByAuthor }: { site: SiteSummary; moreB
           <span className="font-mono text-[12.5px]">{site.address}</span>
         </Row>
       </dl>
-      {moreByAuthor.length > 0 && (
+      <div className="mt-3.5 text-[13px] leading-[18px] text-muted">More by {site.author.name}</div>
+      {moreByAuthor === null ? (
+        <ErrorState
+          size="line"
+          className="mt-1.5"
+          title="The other pages could not be listed."
+          // The list comes with the page from the server, so the page is asked for again.
+          onRetry={() => router.refresh()}
+        />
+      ) : moreByAuthor.length === 0 ? (
+        <EmptyState size="line" className="mt-1.5" title="No other page so far." />
+      ) : (
         <>
-          <div className="mt-3.5 text-[13px] leading-[18px] text-muted">More by {site.author.name}</div>
           <ul>
             {moreByAuthor.map((other) => (
               <li key={other.address} className="mt-1.5">

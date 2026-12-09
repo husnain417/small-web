@@ -4,6 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Snippet } from "@/components/common/Snippet";
 import { suggestSites, type SiteSummary, type SuggestResponse } from "@/lib/api";
+import { Loading, Skeleton } from "@/components/ui/Skeleton";
+import { Spinner } from "@/components/ui/Spinner";
+import { noteNavigationStart } from "@/lib/navigation-progress";
 import { searchPath, useGo } from "@/lib/trail";
 import { Icon } from "./Icon";
 import {
@@ -44,6 +47,7 @@ const SIZES = {
     title: "font-serif text-[15.5px] leading-5 font-medium",
     snippet: "text-[13.5px] leading-[18px]",
     header: "px-3",
+    note: "py-2 pr-3 pl-[38px]",
     words: "font-serif text-[15.5px] font-medium italic",
   },
   home: {
@@ -60,6 +64,7 @@ const SIZES = {
     title: "font-serif text-[17px] leading-[22px] font-medium",
     snippet: "text-[14.5px] leading-5",
     header: "px-[18px]",
+    note: "py-2.5 pr-[18px] pl-[50px]",
     words: "font-serif text-[17px] font-medium italic",
   },
 } as const;
@@ -195,6 +200,8 @@ export function Omnibox({
    * on its way, so the list does not flicker. Null after a failure.
    */
   const [answer, setAnswer] = useState<SuggestResponse | null>(null);
+  /** The text the server last answered for, and whether that answer was a failure. */
+  const [settled, setSettled] = useState<{ text: string; failed: boolean } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
 
@@ -207,11 +214,15 @@ export function Omnibox({
     const timer = window.setTimeout(() => {
       suggestSites(typed, SUGGEST_LIMIT, gaveUp.signal).then(
         (found) => {
-          if (!gaveUp.signal.aborted) setAnswer(found);
+          if (gaveUp.signal.aborted) return;
+          setAnswer(found);
+          setSettled({ text: typed, failed: false });
         },
         () => {
-          // Said nowhere: the address row and the search row are simply what is offered.
-          if (!gaveUp.signal.aborted) setAnswer(null);
+          // Said in one quiet line: the address row and the search row are still offered.
+          if (gaveUp.signal.aborted) return;
+          setAnswer(null);
+          setSettled({ text: typed, failed: true });
         },
       );
     }, SUGGEST_DELAY_MS);
@@ -229,6 +240,8 @@ export function Omnibox({
   const active = movedAt >= 0 ? movedAt : defaultIndex;
   const optionId = (at: number) => `${listId}-${at}`;
   const pageRows = rows.filter((row) => row.kind === "page").length;
+  /** The first answer for the text in the field is still on its way. */
+  const asking = typed !== "" && settled?.text !== typed;
 
   const reportOpen = useEffectEvent((now: boolean) => onOpenChange?.(now));
   useEffect(() => reportOpen(open), [open]);
@@ -243,7 +256,10 @@ export function Omnibox({
     setMoved(null);
     setDismissed(false);
     // Nothing is asked for an empty field, and nothing found earlier is shown for it.
-    if (next.trim() === "") setAnswer(null);
+    if (next.trim() === "") {
+      setAnswer(null);
+      setSettled(null);
+    }
   }
 
   /** Back to showing `rest`, with nothing kept of what was typed. */
@@ -252,6 +268,7 @@ export function Omnibox({
     setMoved(null);
     setDismissed(false);
     setAnswer(null);
+    setSettled(null);
   }
 
   /** Every way of opening an address from this field is the person typing, so it is `typed`. */
@@ -259,6 +276,7 @@ export function Omnibox({
     putBack();
     input.current?.blur();
     // Home is what shows when the field is empty.
+    if (row === null || row.kind === "search") noteNavigationStart();
     if (row === null) router.push("/");
     else if (row.kind === "address") go(row.address, { via: "typed" });
     else if (row.kind === "page") go(row.page.address, { via: "typed" });
@@ -332,6 +350,7 @@ export function Omnibox({
             showsAddress ? s.addressInput : s.input
           }`}
         />
+        {asking && focused && <Spinner label="Looking for pages" className="h-3.5 w-3.5 animate-appear text-muted" />}
         {draft !== null && draft !== "" ? (
           <button
             type="button"
@@ -384,6 +403,21 @@ export function Omnibox({
                     <span className="min-w-0 truncate text-[12.5px] font-normal tracking-normal normal-case">
                       {pagesLine(pageRows, total)}
                     </span>
+                  </div>
+                )}
+                {row.kind === "search" && pageRows === 0 && (
+                  // Never an empty box: with no page rows, the list says why.
+                  <div className={`text-[13px] leading-[18px] text-muted ${at > 0 ? "border-t border-hairline" : ""} ${s.note}`}>
+                    {asking ? (
+                      <Loading label="Looking for pages" className="flex flex-col gap-2 py-1">
+                        <Skeleton className="h-3.5 w-2/5" />
+                        <Skeleton className="h-3 w-3/5" />
+                      </Loading>
+                    ) : settled?.failed ? (
+                      "Pages could not be looked up just now"
+                    ) : (
+                      "No page contains these letters"
+                    )}
                   </div>
                 )}
                 <div

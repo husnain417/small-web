@@ -109,18 +109,18 @@ test("search and return: ranked results, a highlighted snippet, and the same lis
 test("search says so when there is nothing to search for or nothing found", async ({ page }) => {
   await page.goto("/search");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing searched yet");
-  await expect(page.getByText("Type a word or two in the field above.")).toBeVisible();
+  await expect(page.getByText("Type a word or two in the field above")).toBeVisible();
   // Interactive before typing: the trail has been read.
   await expect(strip(page).getByText(/^trail \d+ of \d+$/)).toBeVisible();
 
   await searchFor(page, "zyzzyva");
-  await expect(page.getByText("No page uses this word.")).toBeVisible();
+  await expect(page.getByText("No page uses the word zyzzyva")).toBeVisible();
   await expect(page.getByRole("list", { name: "Results" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Every page" }).locator("li").first()).toBeVisible();
   // The trail says so too, and still does after a reload.
   const here = trailPanel(page).locator('li[aria-current="step"]');
   await expect(here).toContainText("no pages found");
   await page.reload();
-  await expect(page.getByText("No page uses this word.")).toBeVisible();
+  await expect(page.getByText("No page uses the word zyzzyva")).toBeVisible();
   await expect(here).toContainText("no pages found");
 });

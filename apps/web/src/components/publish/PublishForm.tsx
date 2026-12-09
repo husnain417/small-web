@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/frame/Icon";
 import { formField, label } from "@/components/frame/styles";
 import { SandboxedPage } from "@/components/page-view/SandboxedPage";
+import { Skeleton, SkeletonLines } from "@/components/ui/Skeleton";
+import { Spinner } from "@/components/ui/Spinner";
 import { publishSite, type SiteSummary } from "@/lib/api";
 import { usePerson } from "@/lib/person";
 import { useToast } from "@/lib/toast";
@@ -256,11 +258,12 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
           <button
             type="submit"
             disabled={!ready || sending}
+            aria-busy={sending ? true : undefined}
             className="flex h-10 max-w-[300px] flex-none items-center gap-2 rounded-md bg-accent px-[18px] text-[15px] font-semibold text-white hover:bg-accent-dark disabled:bg-disabled"
           >
-            <Icon name="publish" />
+            {sending ? <Spinner className="h-4 w-4" /> : <Icon name="publish" />}
             <span className="truncate">
-              {sending ? "Publishing…" : note.state === "available" ? `Publish at ${shownAddress}` : "Publish"}
+              {sending ? "Publishing" : note.state === "available" ? `Publish at ${shownAddress}` : "Publish"}
             </span>
           </button>
           <p className="text-[13px] leading-[18px] text-muted">
@@ -289,15 +292,22 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
             <span className="ml-auto text-[10px] font-semibold tracking-[0.09em] uppercase">Author&rsquo;s page, sandboxed</span>
           </div>
           <div className="min-h-0 flex-1">
-            {/* The same containment as a published page. Links are cancelled and lead nowhere here. */}
-            <SandboxedPage
-              html={previewHtml}
-              title={`Preview of ${title.trim() || "the new page"}`}
-              onFollow={nothing}
-              onHover={nothing}
-              onReady={nothing}
-              onScroll={nothing}
-            />
+            {previewHtml.trim() === "" ? (
+              <div className="flex h-full flex-col items-center bg-leaf px-8 pt-16 text-center">
+                <p className="font-serif text-[21px] leading-7 font-medium text-ink">Nothing to preview yet</p>
+                <p className="mt-1 text-[14px] leading-[21px] text-muted">Write the page on the left and it is drawn here.</p>
+              </div>
+            ) : (
+              // The same containment as a published page. Links are cancelled and lead nowhere here.
+              <SandboxedPage
+                html={previewHtml}
+                title={`Preview of ${title.trim() || "the new page"}`}
+                onFollow={nothing}
+                onHover={nothing}
+                onReady={nothing}
+                onScroll={nothing}
+              />
+            )}
           </div>
         </div>
 
@@ -306,6 +316,28 @@ export function PublishForm({ sites, initialAddress }: { sites: SiteSummary[]; i
           they are reading.
         </p>
       </section>
+    </div>
+  );
+}
+
+/** Publish while its route is on its way: the form's and the preview's places. */
+export function PublishLoading() {
+  return (
+    <div className="flex h-full">
+      <div className="flex w-[600px] flex-none flex-col gap-4 border-r border-rule px-7 py-4">
+        <div className="border-b-2 border-ink pb-1.5 font-serif text-[26px] leading-[30px] font-medium tracking-[-0.01em]">
+          A new page
+        </div>
+        <Skeleton className="h-9 w-full rounded-md" />
+        <Skeleton className="h-9 w-full rounded-md" />
+        <SkeletonLines count={6} />
+      </div>
+      <div className="min-w-0 flex-1 bg-desk px-7 py-4">
+        <Skeleton className="h-3 w-[220px]" />
+        <div className="mt-8">
+          <SkeletonLines count={4} />
+        </div>
+      </div>
     </div>
   );
 }

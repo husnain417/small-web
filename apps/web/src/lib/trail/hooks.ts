@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { ApiError, recordVisit } from "@/lib/api";
+import { noteNavigationStart } from "@/lib/navigation-progress";
 import { readCurrentPerson, usePerson } from "@/lib/person";
 import { useToast } from "@/lib/toast";
 import { createGo, type Go } from "./intent";
@@ -64,7 +65,10 @@ export function useGo(): Go {
   return useMemo(
     () =>
       createGo({
-        push: (path) => router.push(path),
+        push: (path) => {
+          noteNavigationStart();
+          router.push(path);
+        },
         currentAddress: () => {
           const stop = currentStop(getTrailStore().getState().trail);
           return isAddressStop(stop) ? stop.address : undefined;

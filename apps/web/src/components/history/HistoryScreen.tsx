@@ -6,6 +6,9 @@ import { VIA_ICON } from "@/components/frame/arrival-words";
 import { Icon } from "@/components/frame/Icon";
 import { formField, label, tag, textLink } from "@/components/frame/styles";
 import { useEntryScroll } from "@/components/frame/use-entry-scroll";
+import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
+import { Loading, Skeleton } from "@/components/ui/Skeleton";
+import { Spinner } from "@/components/ui/Spinner";
 import { getVisits, type HistoryItem } from "@/lib/api";
 import { countOf, formatTime } from "@/lib/format";
 import { usePerson } from "@/lib/person";
@@ -90,6 +93,45 @@ function Row({ item }: { item: HistoryItem }) {
   );
 }
 
+/** Visits on their way: a day's heading and rows, in the measures of the list. */
+function RowsSkeleton() {
+  return (
+    <Loading label="Loading history">
+      <div className="flex h-8 items-center border-b border-dash">
+        <Skeleton className="h-[15px] w-[90px]" />
+      </div>
+      {Array.from({ length: 8 }, (_, at) => (
+        <div key={at} className={`${COLUMNS} h-[34px] border-b border-hairline`}>
+          <Skeleton className="h-3 w-10" />
+          <Skeleton className={`h-[14px] ${at % 3 === 0 ? "w-1/2" : at % 3 === 1 ? "w-2/3" : "w-2/5"}`} />
+          <Skeleton className="h-3 w-[110px]" />
+          <Skeleton className="h-3 w-[150px]" />
+        </div>
+      ))}
+    </Loading>
+  );
+}
+
+/** History while its route is on its way. */
+export function HistoryLoading() {
+  return (
+    <div className="flex h-full flex-col px-12 pt-6">
+      <div className="flex h-[52px] flex-none items-end border-b-2 border-ink pb-2.5">
+        <div className="font-serif text-[34px] leading-[1.1] font-medium tracking-[-0.01em]">History</div>
+      </div>
+      <div className="flex min-h-0 flex-1 gap-10">
+        <div className="w-[220px] flex-none pt-3.5">
+          <Skeleton className="h-3 w-12" />
+          <Skeleton className="mt-2 h-8 w-full rounded-md" />
+        </div>
+        <div className="min-w-0 flex-1 pt-7">
+          <RowsSkeleton />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Day({ group }: { group: DayGroup }) {
   return (
     <section aria-labelledby={`day-${group.key}`}>
@@ -121,6 +163,8 @@ export function HistoryScreen() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
+  /** Counts "Try again", so the first page is asked for once more. */
+  const [attempt, setAttempt] = useState(0);
   const [text, setText] = useState("");
   const [via, setVia] = useState<ViaFilter>("all");
   /** True while a page is being fetched, so the end of the list asks once. */
@@ -192,7 +236,7 @@ export function HistoryScreen() {
       stale = true;
       busy.current = false;
     };
-  }, [entryKey, personId, toast, scroller]);
+  }, [entryKey, personId, toast, scroller, attempt]);
 
   useEffect(() => {
     rows.current = mine?.items ?? null;
@@ -382,30 +426,45 @@ export function HistoryScreen() {
             </div>
 
             {!person ? (
-              <p className="py-5 font-serif text-[18px] leading-7 text-body">
-                Nobody is browsing, so there is no history to show.
-              </p>
+              <EmptyState
+                title="Nobody is browsing, so there is no history to show"
+                help="History is kept under a name, and there are no names yet."
+                action={{ label: "Go to Home", href: "/" }}
+              />
             ) : failed ? (
-              <p role="alert" className="py-5 font-serif text-[18px] leading-7 text-body">
-                History could not be loaded. Reload the page to try again.
-              </p>
+              <ErrorState
+                title="History could not be loaded"
+                help="The server that keeps it did not answer."
+                onRetry={() => {
+                  setFailed(false);
+                  setAttempt((was) => was + 1);
+                }}
+              />
             ) : mine === null ? (
-              <p aria-busy="true" className="py-5 font-serif text-[18px] leading-7 text-muted italic">
-                Looking back…
-              </p>
+              <RowsSkeleton />
             ) : mine.items.length === 0 ? (
-              <p className="py-5 font-serif text-[18px] leading-7 text-body">
-                {person.name} has not opened a page yet. Every page {person.name} opens will be listed here.
-              </p>
+              <EmptyState
+                title={<>{person.name} has not opened a page yet</>}
+                help={<>Every page {person.name} opens will be listed here.</>}
+                action={{ label: "Go to Home", href: "/" }}
+              />
             ) : (
               <>
                 {groups.map((group) => (
                   <Day key={group.key} group={group} />
                 ))}
                 {shown.length === 0 && (
-                  <p className="py-4 text-[14px] text-muted">
-                    No visit loaded so far matches. {hasMore ? "Older visits are still being looked through." : ""}
-                  </p>
+                  <EmptyState
+                    title="No visits match this filter"
+                    help={hasMore ? "Older visits are still being looked through." : undefined}
+                    action={{
+                      label: "Clear filter",
+                      onClick: () => {
+                        setText("");
+                        setVia("all");
+                      },
+                    }}
+                  />
                 )}
                 <div ref={sentinel} />
                 {moreFailed ? (
@@ -416,8 +475,9 @@ export function HistoryScreen() {
                     </button>
                   </p>
                 ) : hasMore ? (
-                  <p aria-busy="true" className="py-4 text-[13px] text-muted italic">
-                    Loading older visits…
+                  <p aria-busy="true" className="flex items-center gap-2 py-4 text-[13px] text-muted">
+                    <Spinner />
+                    Loading older visits
                   </p>
                 ) : (
                   <p className="py-4 text-[13px] text-muted">
