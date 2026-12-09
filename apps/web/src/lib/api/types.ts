@@ -1,0 +1,90 @@
+/** Shapes returned by the API. See docs/api.md. */
+
+export type VisitVia = "typed" | "link" | "search" | "history" | "back_forward";
+
+export interface Person {
+  id: string;
+  name: string;
+  siteCount: number;
+}
+
+export interface SiteAuthor {
+  id: string;
+  name: string;
+}
+
+export interface SiteSummary {
+  address: string;
+  title: string;
+  author: SiteAuthor;
+  publishedAt: string;
+}
+
+export interface Site extends SiteSummary {
+  /** Sanitised by the API at publish time. Still untrusted: only SandboxedPage may render it. */
+  html: string;
+}
+
+export interface SnippetSegment {
+  text: string;
+  match: boolean;
+}
+
+export interface SearchResult {
+  address: string;
+  title: string;
+  snippet: SnippetSegment[];
+  score: number;
+}
+
+export interface SearchResponse {
+  query: string;
+  results: SearchResult[];
+}
+
+export interface NewSite {
+  address: string;
+  title: string;
+  html: string;
+  authorId: string;
+}
+
+/** `from` and `query` are left out when there is nothing to say: the API refuses null. */
+export interface NewVisit {
+  personId: string;
+  address: string;
+  via: VisitVia;
+  from?: string;
+  query?: string;
+}
+
+export interface Visit {
+  id: string;
+  personId: string;
+  address: string;
+  at: string;
+  via: VisitVia;
+  from: string | null;
+  query: string | null;
+}
+
+export interface HistoryItem {
+  id: string;
+  address: string;
+  at: string;
+  via: VisitVia;
+  from: string | null;
+  query: string | null;
+  title: string | null;
+  exists: boolean;
+}
+
+export interface HistoryPage {
+  items: HistoryItem[];
+  nextCursor: string | null;
+}
+
+/** The answer to "what is at this address": the API normalises the address either way. */
+export type SiteLookup =
+  | { found: true; address: string; site: Site }
+  | { found: false; address: string };

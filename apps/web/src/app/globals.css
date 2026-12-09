@@ -1,26 +1,71 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/*
+ * Design tokens, defined once. The palette, fonts and the few named sizes of
+ * the browser frame live here and are used through Tailwind utilities
+ * (bg-paper, text-muted, font-serif, text-label and so on).
+ */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-paper: #faf7f1; /* page background, fields */
+  --color-leaf: #fdfbf7; /* raised sheets, the current trail stop */
+  --color-desk: #f1ede4; /* behind a leaf */
+  --color-bar: #ece7dd; /* toolbar, link readout */
+  --color-strip: #f6f2ea; /* strip and trail panel */
+  --color-row: #f4efe4; /* hovered row */
+  --color-hover: #ded7c8; /* hovered toolbar control */
+  --color-mark: #f0e2cf; /* highlighted match */
+  --color-rule: #d3cbbb; /* borders between regions */
+  --color-field: #cfc6b4; /* field borders, small dividers */
+  --color-hairline: #e4ddcf; /* rules between rows */
+  --color-dash: #9c9483; /* dashed boxes, strong field borders */
+  --color-ink: #23201b;
+  --color-body: #3d382f; /* running text on a leaf */
+  --color-muted: #5a5348;
+  --color-faint: #6b6456; /* placeholders, dropped stops */
+  --color-disabled: #b3ab9b;
+  --color-accent: #8a3b2e;
+  --color-accent-dark: #5e2219;
+
+  --font-sans: var(--font-source-sans), system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  /* The small capitals label used all over the frame. */
+  --text-label: 10.5px;
+  --text-label--line-height: 16px;
+  --text-label--letter-spacing: 0.09em;
+  --text-label--font-weight: 600;
+
+  --shadow-strip: 0 2px 6px rgb(35 32 27 / 0.08);
+  --shadow-leaf: 0 1px 0 #e4ddcf, 0 12px 28px rgb(35 32 27 / 0.06);
+  --shadow-popup: 0 1px 0 #e4ddcf, 0 10px 24px rgb(35 32 27 / 0.16);
+  --shadow-pressed: inset 0 -2px 0 #8a3b2e;
+  --shadow-here: inset 3px 0 0 #8a3b2e;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
   }
-}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  input::placeholder {
+    color: var(--color-faint);
+    opacity: 1;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  iframe:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
 }

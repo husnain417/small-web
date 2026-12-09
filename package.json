@@ -6,8 +6,10 @@
     "dev:api": "pnpm --filter api start:dev",
     "dev:web": "pnpm --filter web dev",
     "lint": "pnpm -r lint",
-    "test": "pnpm --filter api test",
-    "seed": "pnpm --filter api seed"
+    "test": "pnpm --filter api test && pnpm --filter web test",
+    "seed": "pnpm --filter api seed",
+    "test:web": "pnpm --filter web test",
+    "typecheck:web": "pnpm --filter web typecheck"
   },
   "engines": {
     "node": ">=22"
