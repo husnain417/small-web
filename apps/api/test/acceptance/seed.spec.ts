@@ -9,7 +9,7 @@ import { VISIT_VIA } from '../../src/visits/visit.schema.js';
 const linksOf = (html: string) =>
   [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
 
-describe('QA seed', () => {
+describe('seed', () => {
   let app: TestApp;
   let seed: SeedService;
 
@@ -27,7 +27,7 @@ describe('QA seed', () => {
     ]);
 
   beforeAll(async () => {
-    app = await createTestApp('qaseed');
+    app = await createTestApp('acceptanceseed');
     seed = new SeedService(app.people, app.sites, app.visits);
   });
   afterAll(() => app?.close());
@@ -140,12 +140,54 @@ describe('QA seed', () => {
       expect(counts.reduce((sum, count) => sum + count, 0)).toBe(sites.length);
     });
 
-    it('spans about an hour of history across several people', () => {
-      const times = visits.map((visit) => visit.at.getTime());
-      const minutes = (Math.max(...times) - Math.min(...times)) / 60_000;
-      expect(minutes).toBeGreaterThanOrEqual(45);
-      expect(minutes).toBeLessThanOrEqual(75);
-      expect(byPerson().size).toBeGreaterThanOrEqual(3);
+    it('has a latest hour of history by several people', () => {
+      const latest = Math.max(...visits.map((visit) => visit.at.getTime()));
+      const lastHour = visits.filter((visit) => visit.at.getTime() > latest - 75 * 60_000);
+      const times = lastHour.map((visit) => visit.at.getTime());
+      expect((latest - Math.min(...times)) / 60_000).toBeGreaterThanOrEqual(45);
+      expect(new Set(lastHour.map((visit) => String(visit.personId))).size).toBeGreaterThanOrEqual(3);
+    });
+
+    it('gives one person a long history: 140 to 180 visits on about 10 days across three weeks, however they arrived, dead ends included', () => {
+      const trails = [...byPerson().values()];
+      const long = trails.filter((trail) => trail.length > 100);
+      expect(long).toHaveLength(1);
+      const [trail] = long;
+      expect(trail.length).toBeGreaterThanOrEqual(140);
+      expect(trail.length).toBeLessThanOrEqual(180);
+      const days = new Set(trail.map((visit) => visit.at.toISOString().slice(0, 10)));
+      expect(days.size).toBeGreaterThanOrEqual(9);
+      expect(days.size).toBeLessThanOrEqual(12);
+      const span = (trail[trail.length - 1].at.getTime() - trail[0].at.getTime()) / 86_400_000;
+      expect(span).toBeGreaterThanOrEqual(14);
+      expect(span).toBeLessThanOrEqual(22);
+      expect(new Set(trail.map((visit) => visit.via)).size).toBe(VISIT_VIA.length);
+      const nowhere = trail.filter((visit) => !graph.has(visit.address)).length;
+      expect(nowhere).toBeGreaterThanOrEqual(3);
+      expect(nowhere).toBeLessThanOrEqual(15);
+      // Everyone else keeps a history that fits on one screen.
+      for (const other of trails) {
+        if (other !== trail) expect(other.length).toBeLessThanOrEqual(20);
+      }
+    });
+
+    it('pages the long history 50 at a time, in order, without a repeat or a gap', async () => {
+      const [personId, trail] = [...byPerson().entries()].find(([, t]) => t.length > 100)!;
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      let pages = 0;
+      do {
+        const page = await request(app.server)
+          .get('/visits')
+          .query({ personId, ...(cursor ? { cursor } : {}) })
+          .expect(200);
+        pages++;
+        if (pages === 1) expect(page.body.items).toHaveLength(50);
+        ids.push(...(page.body.items as { id: string }[]).map((item) => item.id));
+        cursor = page.body.nextCursor as string | null;
+      } while (cursor);
+      expect(pages).toBe(Math.ceil(trail.length / 50));
+      expect(ids).toEqual(trail.map((visit) => String(visit._id)).reverse());
     });
 
     it('uses only the documented via values, back_forward among them', () => {
@@ -223,17 +265,20 @@ describe('QA seed', () => {
       let total = 0;
       let nowhere = 0;
       for (const person of people) {
-        const page = await request(app.server)
-          .get('/visits')
-          .query({ personId: person.id, limit: 100 })
-          .expect(200);
-        expect(page.body.nextCursor).toBeNull();
-        for (const item of page.body.items as { address: string; exists: boolean; title: string | null }[]) {
-          total++;
-          expect(item.exists).toBe(graph.has(item.address));
-          if (item.exists) expect(item.title).toEqual(expect.any(String));
-          else nowhere++;
-        }
+        let cursor: string | null = null;
+        do {
+          const page = await request(app.server)
+            .get('/visits')
+            .query({ personId: person.id, limit: 100, ...(cursor ? { cursor } : {}) })
+            .expect(200);
+          for (const item of page.body.items as { address: string; exists: boolean; title: string | null }[]) {
+            total++;
+            expect(item.exists).toBe(graph.has(item.address));
+            if (item.exists) expect(item.title).toEqual(expect.any(String));
+            else nowhere++;
+          }
+          cursor = page.body.nextCursor as string | null;
+        } while (cursor);
       }
       expect(total).toBe(visits.length);
       expect(nowhere).toBeGreaterThanOrEqual(1);
@@ -302,15 +347,15 @@ describe('QA seed', () => {
       const people = (await request(app.server).get('/people')).body as { id: string }[];
       await request(app.server)
         .post('/sites')
-        .send({ address: 'reviewer.zz', title: 'Mine', html: '<p>mine</p>', authorId: people[0].id })
+        .send({ address: 'guestbook.zz', title: 'Mine', html: '<p>mine</p>', authorId: people[0].id })
         .expect(201);
       await request(app.server)
         .post('/visits')
-        .send({ personId: people[0].id, address: 'reviewer.zz', via: 'typed' })
+        .send({ personId: people[0].id, address: 'guestbook.zz', via: 'typed' })
         .expect(201);
-      const before = await request(app.server).get('/sites/reviewer.zz');
+      const before = await request(app.server).get('/sites/guestbook.zz');
       await seed.run();
-      const after = await request(app.server).get('/sites/reviewer.zz');
+      const after = await request(app.server).get('/sites/guestbook.zz');
       expect(after.status).toBe(200);
       expect(after.body).toEqual(before.body);
       expect(await app.sites.countDocuments()).toBe(counts.sites + 1);
@@ -321,7 +366,7 @@ describe('QA seed', () => {
       await seed.run();
       const seedAddress = (await app.sites.findOne().lean())?.address ?? '';
       await wipe();
-      const user = await app.people.create({ name: 'an early reviewer' });
+      const user = await app.people.create({ name: 'an early visitor' });
       await request(app.server)
         .post('/sites')
         .send({ address: seedAddress, title: 'I was here first', html: '<p>my own page</p>', authorId: String(user._id) })
@@ -330,7 +375,7 @@ describe('QA seed', () => {
       const after = await request(app.server).get(`/sites/${seedAddress}`);
       expect(after.status).toBe(200);
       expect(after.body.title).not.toBe('I was here first');
-      expect(after.body.author.name).not.toBe('an early reviewer');
+      expect(after.body.author.name).not.toBe('an early visitor');
       expect(after.body.html).not.toContain('my own page');
     });
 

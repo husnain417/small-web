@@ -10,11 +10,7 @@ Every error has the same shape:
 { "statusCode": 400, "code": "validation_failed", "message": "The request is not valid.", "details": ["title: must have at least one visible character"] }
 ```
 
-- `statusCode`: the HTTP status.
-- `code`: stable, safe to branch on.
-- `message`: for people. May change.
-- `details`: only with `validation_failed`. One line per problem, `field: what is wrong`.
-- `address`: only with `no_such_address`. The normalised address.
+`code` is stable and safe to branch on; `message` is for people and may change. `details` comes only with `validation_failed` (one line per problem, `field: what is wrong`), `address` only with `no_such_address` (the normalised address).
 
 | Status | Code | When |
 | --- | --- | --- |
@@ -56,12 +52,7 @@ Every site without its HTML, newest first.
 GET /sites
 200
 [
-  {
-    "address": "tidepool.zz",
-    "title": "Tidepool Notes",
-    "author": { "id": "5eed00010000000000000001", "name": "mara" },
-    "publishedAt": "2026-02-02T09:00:00.000Z"
-  }
+  { "address": "tidepool.zz", "title": "Tidepool Notes", "author": { "id": "5eed00010000000000000001", "name": "mara" }, "publishedAt": "2026-02-02T09:00:00.000Z" }
 ]
 ```
 
@@ -75,14 +66,7 @@ One page. The address is normalised first (trimmed, lowercased, one leading sche
 ```
 GET /sites/tidepool.zz
 200
-{
-  "address": "tidepool.zz",
-  "title": "Tidepool Notes",
-  "html": "<style>...</style><div class=\"page\">...</div>",
-  "author": { "id": "5eed00010000000000000001", "name": "mara" },
-  "publishedAt": "2026-02-02T09:00:00.000Z",
-  "updatedAt": null
-}
+{ "address": "tidepool.zz", "title": "Tidepool Notes", "html": "<style>...</style><div class=\"page\">...</div>", "author": { "id": "5eed00010000000000000001", "name": "mara" }, "publishedAt": "2026-02-02T09:00:00.000Z", "updatedAt": null }
 
 GET /sites/Nowhere.ZZ
 404
@@ -109,14 +93,7 @@ Publish a page. The server sets `publishedAt`; `updatedAt` starts as `null`.
 POST /sites
 { "address": "Kelp.zz", "title": "Kelp", "html": "<p onclick=\"x()\">Hello</p>", "authorId": "5eed00010000000000000001" }
 201
-{
-  "address": "kelp.zz",
-  "title": "Kelp",
-  "html": "<p>Hello</p>",
-  "author": { "id": "5eed00010000000000000001", "name": "mara" },
-  "publishedAt": "2026-12-09T12:00:00.000Z",
-  "updatedAt": null
-}
+{ "address": "kelp.zz", "title": "Kelp", "html": "<p>Hello</p>", "author": { "id": "5eed00010000000000000001", "name": "mara" }, "publishedAt": "2026-12-09T12:00:00.000Z", "updatedAt": null }
 ```
 
 ## PUT /sites/:address
@@ -141,19 +118,7 @@ Checked in this order: the fields, the address, the person, the author.
 PUT /sites/kelp.zz
 { "title": "Kelp, revised", "html": "<p>Hello again</p><script>x()</script>", "personId": "5eed00010000000000000001" }
 200
-{
-  "address": "kelp.zz",
-  "title": "Kelp, revised",
-  "html": "<p>Hello again</p>",
-  "author": { "id": "5eed00010000000000000001", "name": "mara" },
-  "publishedAt": "2026-12-09T12:00:00.000Z",
-  "updatedAt": "2026-12-09T12:30:00.000Z"
-}
-
-PUT /sites/kelp.zz
-{ "title": "Mine now", "html": "<p>Hi</p>", "personId": "5eed00010000000000000003" }
-403
-{ "statusCode": 403, "code": "not_author", "message": "Only its author can change kelp.zz." }
+{ "address": "kelp.zz", "title": "Kelp, revised", "html": "<p>Hello again</p>", "author": { "id": "5eed00010000000000000001", "name": "mara" }, "publishedAt": "2026-12-09T12:00:00.000Z", "updatedAt": "2026-12-09T12:30:00.000Z" }
 ```
 
 ## DELETE /sites/:address?personId=
@@ -230,25 +195,10 @@ GET /suggest?q=tide&limit=2
         { "text": "Tide", "match": true },
         { "text": "pool Notes Twice a day the sea walks out and leaves its furniture behind. On the rocks below the cliff path there…", "match": false }
       ]
-    },
-    {
-      "address": "saltmarsh.zz",
-      "title": "A Year in the Salt Marsh",
-      "author": { "id": "5eed00010000000000000001", "name": "mara" },
-      "matchedIn": "text",
-      "snippet": [
-        { "text": "…boots and you need to know when the ", "match": false },
-        { "text": "tide", "match": true },
-        { "text": " turns, because the creeks fill from behind you. Spring. Redshank start…", "match": false }
-      ]
     }
   ],
   "total": 5
 }
-
-GET /suggest?q=ti&foo=1
-400
-{ "statusCode": 400, "code": "validation_failed", "message": "The request is not valid.", "details": ["Unrecognized key: \"foo\""] }
 ```
 
 ## POST /visits
@@ -275,19 +225,9 @@ POST /visits
 { "id": "6b194cc6236e5127900e7f74", "personId": "5eed00010000000000000001", "address": "nowhere.zz", "at": "2026-12-09T12:00:00.000Z", "via": "typed", "from": null, "query": null }
 
 POST /visits
-{ "personId": "5eed00010000000000000001", "address": "saltmarsh.zz", "via": "link", "from": "http://Tidepool.zz/" }
-201
-{ "id": "6b194cc6236e5127900e7f75", "personId": "5eed00010000000000000001", "address": "saltmarsh.zz", "at": "2026-12-09T12:00:05.000Z", "via": "link", "from": "tidepool.zz", "query": null }
-
-POST /visits
 { "personId": "5eed00010000000000000001", "address": "tidepool.zz", "via": "search", "query": " low tide " }
 201
 { "id": "6b194cc6236e5127900e7f76", "personId": "5eed00010000000000000001", "address": "tidepool.zz", "at": "2026-12-09T12:00:09.000Z", "via": "search", "from": null, "query": "low tide" }
-
-POST /visits
-{ "personId": "5eed00010000000000000001", "address": "tidepool.zz", "via": "typed", "query": "tide" }
-400
-{ "statusCode": 400, "code": "validation_failed", "message": "The request is not valid.", "details": ["query: is only allowed when via is search"] }
 ```
 
 ## GET /visits?personId=&cursor=&limit=
@@ -327,28 +267,20 @@ Delete one entry from a person's history.
 ```
 DELETE /visits/5eed0003000000000000000d?personId=5eed00010000000000000001
 204
-
-DELETE /visits/5eed0003000000000000000d?personId=5eed00010000000000000001
-404
-{ "statusCode": 404, "code": "no_such_visit", "message": "There is no such visit." }
 ```
 
 ## DELETE /visits?personId=&day=&since=
 
-Clear one person's history, all of it or one day of it. Nobody else's visits are touched.
+Clear one person's history: all of it, one day of it, or everything from an instant on. Nobody else's visits are touched.
 
 - `personId`: required. There is no way to clear everyone's history.
-- `since`: optional, a full UTC timestamp such as `2026-03-14T14:00:00.000Z`. Visits at that instant or later are deleted; this is how "the last hour" and "the last 24 hours" are cleared. Not together with `day` (400).
+- `since`: optional, a full UTC timestamp such as `2026-03-14T14:00:00.000Z`. Visits at that instant or later are deleted; this is how the web app clears "the last hour". Not together with `day` (400).
 - `day`: optional, `YYYY-MM-DD` exactly, a real calendar date. Only visits whose `at` is on that day in UTC are deleted, from `00:00:00.000` to `23:59:59.999`.
 - 200: `{ deleted }`, the number of visits deleted. Zero is not an error.
 - 400 `validation_failed` (no `personId` or a malformed one, a `day` such as `2026-02-30`, `2026-3-4` or `today`, any other parameter) or `no_such_person`, as on `GET /visits`.
 
 ```
-DELETE /visits?personId=5eed00010000000000000001&day=2026-03-14
+DELETE /visits?personId=5eed00010000000000000001&since=2026-03-14T09:00:00.000Z
 200
-{ "deleted": 9 }
-
-DELETE /visits?personId=5eed00010000000000000001
-200
-{ "deleted": 5 }
+{ "deleted": 10 }
 ```

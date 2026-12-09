@@ -21,8 +21,9 @@ export interface SeedCounts {
 }
 
 /**
- * Upserts the seed content. Safe to run again: people and sites are keyed on
- * their natural key, visits on a fixed `_id`, and nothing is ever deleted.
+ * `run` upserts the seed content. Safe to run again: people and sites are
+ * keyed on their natural key, visits on a fixed `_id`, and nothing is deleted.
+ * `reset` empties the three collections first, so only the seed is left.
  */
 @Injectable()
 export class SeedService {
@@ -31,6 +32,31 @@ export class SeedService {
     @InjectModel(Site.name) private readonly sites: Model<Site>,
     @InjectModel(Visit.name) private readonly visits: Model<Visit>,
   ) {}
+
+  /**
+   * Deletes every person, site and visit in this database, then seeds.
+   * Indexes stay. Refused in production, where the data is not ours to drop.
+   */
+  async reset(): Promise<{ removed: SeedCounts; written: SeedCounts }> {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        'Refusing to reset the database when NODE_ENV=production',
+      );
+    }
+    const [people, sites, visits] = await Promise.all([
+      this.people.deleteMany({}),
+      this.sites.deleteMany({}),
+      this.visits.deleteMany({}),
+    ]);
+    return {
+      removed: {
+        people: people.deletedCount,
+        sites: sites.deletedCount,
+        visits: visits.deletedCount,
+      },
+      written: await this.run(),
+    };
+  }
 
   async run(): Promise<SeedCounts> {
     await this.people.bulkWrite(

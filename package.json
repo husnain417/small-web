@@ -8,6 +8,7 @@
     "lint": "pnpm -r lint",
     "test": "pnpm --filter api test && pnpm --filter web test",
     "seed": "pnpm --filter api seed",
+    "seed:reset": "pnpm --filter api seed:reset",
     "test:web": "pnpm --filter web test",
     "typecheck:web": "pnpm --filter web typecheck",
     "test:e2e": "pnpm --filter web test:e2e"

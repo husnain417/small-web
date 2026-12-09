@@ -6,7 +6,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const KB200 = 200 * 1024;
 const MIB = 1024 * 1024;
 
-describe('QA publish and browse', () => {
+describe('publish and browse', () => {
   let app: TestApp;
   let maraId: string;
 
@@ -22,7 +22,7 @@ describe('QA publish and browse', () => {
   const label = (n: number) => 'a'.repeat(n);
 
   beforeAll(async () => {
-    app = await createTestApp('qapublish');
+    app = await createTestApp('acceptancepublish');
     maraId = String((await app.people.create({ name: 'mara' }))._id);
   });
   afterAll(() => app?.close());

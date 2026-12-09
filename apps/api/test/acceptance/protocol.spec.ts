@@ -17,7 +17,7 @@ const DOCUMENTED_CODES = [
 ];
 const ALLOWED_KEYS = ['statusCode', 'code', 'message', 'details', 'address'];
 
-describe('QA protocol and error shape', () => {
+describe('protocol and error shape', () => {
   let app: TestApp;
   let mara: string;
 
@@ -40,7 +40,7 @@ describe('QA protocol and error shape', () => {
   };
 
   beforeAll(async () => {
-    app = await createTestApp('qaprotocol');
+    app = await createTestApp('acceptanceprotocol');
     mara = String((await app.people.create({ name: 'mara' }))._id);
   });
   afterAll(() => app?.close());

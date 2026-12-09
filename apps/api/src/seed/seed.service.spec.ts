@@ -4,7 +4,12 @@ import { Connection, Model } from 'mongoose';
 import { Person } from '../people/person.schema.js';
 import { Site } from '../sites/site.schema.js';
 import { Visit } from '../visits/visit.schema.js';
-import { SEED_PEOPLE, SEED_SITES, SEED_VISITS } from './seed-data.js';
+import {
+  SEED_BASE_TIME,
+  SEED_PEOPLE,
+  SEED_SITES,
+  SEED_VISITS,
+} from './seed-data.js';
 import { SeedModule } from './seed.module.js';
 import { SeedService } from './seed.service.js';
 
@@ -67,9 +72,9 @@ describe('SeedService', () => {
   });
 
   it('keeps documents it did not create', async () => {
-    const author = await people.create({ name: 'a reviewer' });
+    const author = await people.create({ name: 'a visitor' });
     await sites.create({
-      address: 'reviewer.zz',
+      address: 'guestbook.zz',
       title: 'Published by hand',
       html: '<p>hello</p>',
       text: 'hello',
@@ -81,7 +86,7 @@ describe('SeedService', () => {
 
     expect(await people.countDocuments()).toBe(SEED_PEOPLE.length + 1);
     expect(await sites.countDocuments()).toBe(SEED_SITES.length + 1);
-    await sites.deleteOne({ address: 'reviewer.zz' });
+    await sites.deleteOne({ address: 'guestbook.zz' });
     await people.deleteOne({ _id: author._id });
   });
 
@@ -130,14 +135,17 @@ describe('SeedService', () => {
     expect(perAuthor.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('has an hour of history whose link steps follow real links', async () => {
+  it('has history whose link steps follow real links, the latest hour of it by everyone', async () => {
     const stored = await sites.find().lean();
     const linksByAddress = new Map(
       stored.map((site) => [site.address, linksOf(site.html)]),
     );
     const history = await visits.find().sort({ personId: 1, at: 1 }).lean();
 
-    const times = history.map((visit) => visit.at.getTime());
+    const times = history
+      .map((visit) => visit.at.getTime())
+      .filter((time) => time >= SEED_BASE_TIME);
+    expect(times).toHaveLength(52);
     const span = Math.max(...times) - Math.min(...times);
     expect(span).toBeGreaterThan(50 * 60_000);
     expect(span).toBeLessThanOrEqual(60 * 60_000);
@@ -241,5 +249,78 @@ describe('SeedService', () => {
     await seed.run();
 
     expect(await snapshot()).toEqual(first);
+  });
+
+  describe('reset', () => {
+    const addStrays = async () => {
+      const stray = await people.create({ name: 'a visitor' });
+      await sites.create({
+        address: 'owl-box.zz',
+        title: 'On an address the seed means to be dead',
+        html: '<p>hello</p>',
+        text: 'hello',
+        authorId: stray._id,
+        publishedAt: new Date(0),
+      });
+      await visits.create({
+        personId: stray._id,
+        address: 'owl-box.zz',
+        at: new Date(0),
+        via: 'typed',
+      });
+    };
+
+    it('removes everything that is not in the seed and leaves exactly the seed', async () => {
+      await seed.run();
+      const clean = await snapshot();
+      await addStrays();
+
+      const { removed, written } = await seed.reset();
+
+      expect(removed).toEqual({
+        people: SEED_PEOPLE.length + 1,
+        sites: SEED_SITES.length + 1,
+        visits: SEED_VISITS.length + 1,
+      });
+      expect(written).toEqual({
+        people: SEED_PEOPLE.length,
+        sites: SEED_SITES.length,
+        visits: SEED_VISITS.length,
+      });
+      expect(await sites.countDocuments({ address: 'owl-box.zz' })).toBe(0);
+      expect(await visits.countDocuments({ address: 'owl-box.zz' })).toBe(0);
+      expect(await people.countDocuments({ name: 'a visitor' })).toBe(0);
+      expect(await snapshot()).toEqual(clean);
+    });
+
+    it('keeps the indexes', async () => {
+      await seed.reset();
+      const siteIndexes = await sites.collection.indexes();
+      expect(siteIndexes).toContainEqual(
+        expect.objectContaining({ key: { address: 1 }, unique: true }),
+      );
+      expect(siteIndexes).toContainEqual(
+        expect.objectContaining({ weights: { title: 5, text: 1 } }),
+      );
+      expect(await people.collection.indexes()).toContainEqual(
+        expect.objectContaining({ key: { name: 1 }, unique: true }),
+      );
+      expect(await visits.collection.indexes()).toContainEqual(
+        expect.objectContaining({ key: { personId: 1, at: -1, _id: -1 } }),
+      );
+    });
+
+    it('refuses in production and removes nothing', async () => {
+      await seed.run();
+      await addStrays();
+      const before = await snapshot();
+      vi.stubEnv('NODE_ENV', 'production');
+      try {
+        await expect(seed.reset()).rejects.toThrow(/production/);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(await snapshot()).toEqual(before);
+    });
   });
 });

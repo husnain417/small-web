@@ -17,7 +17,7 @@ interface Item {
   exists: boolean;
 }
 
-describe('QA history', () => {
+describe('history', () => {
   let app: TestApp;
   let mara: string;
   let wen: string;
@@ -63,7 +63,7 @@ describe('QA history', () => {
   };
 
   beforeAll(async () => {
-    app = await createTestApp('qavisits');
+    app = await createTestApp('acceptancevisits');
     mara = String((await app.people.create({ name: 'mara' }))._id);
     wen = String((await app.people.create({ name: 'wen' }))._id);
   });

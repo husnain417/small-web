@@ -176,7 +176,7 @@ const HOSTILE: [string, string][] = [
   ['long nesting', `${'<div>'.repeat(2000)}<script>${X}</script>${'</div>'.repeat(2000)}`],
 ];
 
-describe('QA sanitiser: hostile pages', () => {
+describe('sanitiser: hostile pages', () => {
   it.each(HOSTILE)('leaves nothing live from: %s', (_name, html) => {
     const clean = sanitizeSiteHtml(html);
     expect(violations(clean)).toEqual([]);
@@ -223,7 +223,7 @@ describe('QA sanitiser: hostile pages', () => {
   });
 });
 
-describe('QA sanitiser: what authors keep', () => {
+describe('sanitiser: what authors keep', () => {
   it.each([
     ['headings', '<h1>One</h1><h2>Two</h2><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>'],
     ['paragraphs and inline text', '<p>A <b>b</b> <strong>s</strong> <i>i</i> <em>e</em> <u>u</u> <s>s</s> <small>sm</small> <sub>1</sub> <sup>2</sup> <mark>m</mark> <code>c</code> <kbd>k</kbd> <abbr title="x">a</abbr></p>'],
@@ -267,7 +267,7 @@ describe('QA sanitiser: what authors keep', () => {
   });
 });
 
-describe('QA sanitiser: what the backend knowingly lets through', () => {
+describe('sanitiser: what the backend knowingly lets through', () => {
   const decisions = readFileSync(
     new URL('../../../../docs/decisions.md', import.meta.url),
     'utf8',
@@ -299,7 +299,7 @@ describe('QA sanitiser: what the backend knowingly lets through', () => {
   });
 });
 
-describe('QA sanitiser: owner decisions after the first report', () => {
+describe('sanitiser: deliberate choices', () => {
   it.each([
     ['an image', '<img src="https://a.example/a.png" alt="A" width="10" height="20" />'],
     ['a remote tracking pixel', '<img src="http://evil.example/pixel.gif?who=reader">'],
@@ -355,7 +355,7 @@ describe('QA sanitiser: owner decisions after the first report', () => {
   });
 });
 
-describe('QA text extraction after the inline tag fix (D1)', () => {
+describe('text extraction around inline tags', () => {
   it.each([
     ['paragraphs', '<p>one</p><p>two</p>', 'one two'],
     ['headings and text', '<h1>one</h1>two', 'one two'],

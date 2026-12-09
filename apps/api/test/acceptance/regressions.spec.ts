@@ -20,7 +20,7 @@ function generator(seed: number) {
   };
 }
 
-describe('QA retest after the fixes', () => {
+describe('regressions', () => {
   let app: TestApp;
   let mara: string;
 
@@ -38,12 +38,12 @@ describe('QA retest after the fixes', () => {
     (result?.snippet ?? []).filter((s) => s.match).map((s) => s.text.toLowerCase());
 
   beforeAll(async () => {
-    app = await createTestApp('qaretest');
+    app = await createTestApp('acceptanceregressions');
     mara = String((await app.people.create({ name: 'mara' }))._id);
   });
   afterAll(() => app?.close());
 
-  describe('D7: the normaliser', () => {
+  describe('the normaliser', () => {
     const pieces = [
       'http://', 'https://', 'HTTP://', 'ftp://', 'a://', '://', ':', '/', '//', ' ', '\t', '\n',
       'tidepool.zz', 'Tide', '.', 'zz', '-', 'x', '\u00a0', '\u0000', 'İ', 'ß', '?q=1', '#f', '%2F', 'é',
@@ -136,7 +136,7 @@ describe('QA retest after the fixes', () => {
     });
   });
 
-  describe('D6: strict cursors still round trip', () => {
+  describe('strict cursors still round trip', () => {
     it('walks a 137 visit history with every genuine nextCursor, at several page sizes, with ties, and every cursor is plain base64url', async () => {
       const person = String((await app.people.create({ name: 'walker' }))._id);
       await app.visits.create(
@@ -248,7 +248,7 @@ describe('QA retest after the fixes', () => {
     });
   });
 
-  describe('D3: only JSON bodies', () => {
+  describe('only JSON bodies', () => {
     const body = () => JSON.stringify({ personId: mara, address: 'ctype.zz', via: 'typed' });
     const count = () => app.visits.countDocuments({ address: 'ctype.zz' });
 
@@ -333,7 +333,7 @@ describe('QA retest after the fixes', () => {
     });
   });
 
-  describe('D1, D2, D4, D5: search', () => {
+  describe('search', () => {
     beforeAll(async () => {
       const page = async (address: string, title: string, html: string) => {
         const response = await publish({ address, title, html });

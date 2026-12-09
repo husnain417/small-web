@@ -6,6 +6,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // The dev badge sits where the link readout is drawn.
   devIndicators: false,
+  // `next dev` would otherwise write an instruction file for coding tools
+  // into this folder. It is not part of the product.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   turbopack: {
     rules: {
       "*.css": {

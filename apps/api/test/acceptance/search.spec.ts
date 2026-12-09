@@ -15,7 +15,7 @@ interface Result {
 const FILLER =
   'Gulls wheel over grey water while small boats rock gently beside old wooden posts. ';
 
-describe('QA search', () => {
+describe('search', () => {
   let app: TestApp;
   let mara: string;
 
@@ -39,7 +39,7 @@ describe('QA search', () => {
       .map((segment) => segment.text.toLowerCase());
 
   beforeAll(async () => {
-    app = await createTestApp('qasearch');
+    app = await createTestApp('acceptancesearch');
     mara = String((await app.people.create({ name: 'mara' }))._id);
 
     await publish('harbour.zz', 'Harbour Diary', `<p>${FILLER.repeat(6)}At dusk a cormorant dried its wings on the breakwater.</p>`);

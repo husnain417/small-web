@@ -262,8 +262,9 @@ export const SEED_SITES: SeedSite[] = sites.map((site, index) => ({
 type Step = [atSeconds: number, address: string, via: VisitVia, query?: string];
 
 /**
- * About an hour of browsing. A `link` step follows a link on the page before
- * it, and a `search` step carries words that are in the page it found.
+ * The latest hour of browsing, hand written so the walk in the README can be
+ * followed. A `link` step follows a link on the page before it, and a `search`
+ * step carries words that are in the page it found.
  */
 const trails: Record<string, Step[]> = {
   // A long loop along the shore, then a dead link.
@@ -333,19 +334,163 @@ const trails: Record<string, Step[]> = {
   ],
 };
 
-export const SEED_VISITS: SeedVisit[] = Object.entries(trails)
-  .flatMap(([person, steps]) =>
-    steps.map(([atSeconds, address, via, query], index) => ({
-      person,
-      address,
-      atSeconds,
-      via,
-      // Where they were a step earlier: the page with the link, or the page
-      // they came back from.
-      ...(via === 'link' || via === 'back_forward'
-        ? { from: steps[index - 1][1] }
-        : {}),
-      ...(query === undefined ? {} : { query }),
-    })),
-  )
-  .map((visit, index) => ({ id: fixedId(3, index + 1), ...visit }));
+/** Mara's older browsing: [days before the base day, visits that day]. */
+const LONG_HISTORY_DAYS: [daysBefore: number, visits: number][] = [
+  [20, 14],
+  [19, 9],
+  [17, 18],
+  [15, 12],
+  [13, 21],
+  [12, 11],
+  [9, 16],
+  [6, 13],
+  [4, 19],
+  [2, 17],
+];
+
+/** Words a person might search, each found in the text of the page beside it. */
+const SEARCHES: [query: string, address: string][] = [
+  ['limpets', 'tidepool.zz'],
+  ['hermit crab', 'tidepool.zz'],
+  ['sea lavender', 'saltmarsh.zz'],
+  ['marsh harrier', 'birdlog.zz'],
+  ['dense loaf', 'sourdough.zz'],
+  ['sauerkraut', 'fermentation.zz'],
+  ['garlic', 'kitchen-garden.zz'],
+  ['mycelium', 'compost.zz'],
+  ['stinkhorn', 'mushrooms.zz'],
+  ['orion', 'nightsky.zz'],
+  ['fresnel lens', 'lighthouse.zz'],
+];
+
+/** mulberry32. The seed is fixed, so the numbers are the same on every run. */
+function fixedRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Three weeks of one person's browsing before the base day, long enough that
+ * History scrolls, pages and has many days to jump between. It is a walk over
+ * the seeded sites, one sitting a day: mostly links that are really on the
+ * page, with some typing, searching, reopening from history, and going back
+ * and forward along that sitting's own back list. Now and then a link is dead
+ * and the only way on is back.
+ */
+function longHistory(): Omit<SeedVisit, 'id' | 'person'>[] {
+  const random = fixedRandom(20260314);
+  const below = (n: number) => Math.floor(random() * n);
+  const pick = <T>(items: readonly T[]): T => items[below(items.length)];
+  const linksOn = new Map(
+    sites.map((site) => [
+      site.address,
+      [...site.html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
+    ]),
+  );
+  const live = [...linksOn.keys()];
+  const seen: string[] = [];
+  const visits: Omit<SeedVisit, 'id' | 'person'>[] = [];
+
+  for (const [daysBefore, count] of LONG_HISTORY_DAYS) {
+    // The base time is 09:00, so a sitting starts between 07:00 and 12:00 UTC.
+    let atSeconds = -daysBefore * 86_400 - 7200 + below(5 * 3600);
+    const backList: string[] = [];
+    let position = -1;
+    let deadEndToday = false;
+
+    for (let step = 0; step < count; step++) {
+      const here: string | undefined = backList[position];
+      const elsewhere = (addresses: string[]) =>
+        addresses.filter((address) => address !== here);
+      const roll = random();
+      let visit: Omit<SeedVisit, 'id' | 'person' | 'atSeconds'>;
+      let traversal = 0;
+
+      if (here !== undefined && !linksOn.has(here)) {
+        // Nothing is here: back to the page with the dead link.
+        traversal = -1;
+        visit = {
+          address: backList[position - 1],
+          via: 'back_forward',
+          from: here,
+        };
+      } else if (here !== undefined && roll < 0.6) {
+        const links = linksOn.get(here)!;
+        const mayDeadEnd: boolean =
+          !deadEndToday && step < count - 1 && random() < 0.3;
+        const address: string = pick(
+          mayDeadEnd ? links : links.filter((link) => linksOn.has(link)),
+        );
+        deadEndToday ||= !linksOn.has(address);
+        visit = { address, via: 'link', from: here };
+      } else if (here !== undefined && roll < 0.74 && position > 0) {
+        traversal = position < backList.length - 1 && random() < 0.4 ? 1 : -1;
+        visit = {
+          address: backList[position + traversal],
+          via: 'back_forward',
+          from: here,
+        };
+      } else if (roll < 0.84) {
+        const [query, address] = pick(
+          SEARCHES.filter((search) => search[1] !== here),
+        );
+        visit = { address, via: 'search', query };
+      } else if (roll < 0.92 && elsewhere(seen).length > 0) {
+        visit = { address: pick(elsewhere(seen)), via: 'history' };
+      } else {
+        visit = { address: pick(elsewhere(live)), via: 'typed' };
+      }
+
+      if (traversal === 0) {
+        backList.length = position + 1;
+        backList.push(visit.address);
+      }
+      position += traversal === 0 ? 1 : traversal;
+      if (linksOn.has(visit.address) && !seen.includes(visit.address)) {
+        seen.push(visit.address);
+      }
+
+      if (step > 0) {
+        // A dead end is left quickly; now and then there is a long pause.
+        atSeconds +=
+          here !== undefined && !linksOn.has(here)
+            ? 6 + below(20)
+            : 25 + below(240) + (random() < 0.08 ? 600 + below(1800) : 0);
+      }
+      visits.push({ ...visit, atSeconds });
+    }
+  }
+  return visits;
+}
+
+/** The first of the long history's fixed ids, clear of the trails' ids. */
+const LONG_HISTORY_FIRST_ID = 0x1000;
+
+export const SEED_VISITS: SeedVisit[] = [
+  ...Object.entries(trails)
+    .flatMap(([person, steps]) =>
+      steps.map(([atSeconds, address, via, query], index) => ({
+        person,
+        address,
+        atSeconds,
+        via,
+        // Where they were a step earlier: the page with the link, or the page
+        // they came back from.
+        ...(via === 'link' || via === 'back_forward'
+          ? { from: steps[index - 1][1] }
+          : {}),
+        ...(query === undefined ? {} : { query }),
+      })),
+    )
+    .map((visit, index) => ({ id: fixedId(3, index + 1), ...visit })),
+  ...longHistory().map((visit, index) => ({
+    id: fixedId(3, LONG_HISTORY_FIRST_ID + index),
+    person: 'mara',
+    ...visit,
+  })),
+];
