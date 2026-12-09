@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { VIA_ICON } from "@/components/frame/arrival-words";
 import { Icon } from "@/components/frame/Icon";
-import { formField, label, quietButton, quietDanger, tag, textLink } from "@/components/frame/styles";
+import { formField, label, clearButton, tag, textLink } from "@/components/frame/styles";
 import { useEntryScroll } from "@/components/frame/use-entry-scroll";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
@@ -189,7 +189,7 @@ function Day({
 }) {
   return (
     <section aria-labelledby={`day-${group.key}`}>
-      <div id={`day-${group.key}`} className="flex h-8 items-baseline gap-2.5 border-b border-dash leading-8">
+      <div id={`day-${group.key}`} className="flex h-9 items-baseline gap-2.5 border-b border-dash leading-9">
         <h2 className="font-serif text-[17px] leading-8 font-semibold">{group.title}</h2>
         <span className="text-[13px] text-muted">{group.detail}</span>
         <span className="ml-auto text-[13px] text-muted tabular-nums">{countOf(group.items.length, "visit")}</span>
@@ -197,8 +197,9 @@ function Day({
           type="button"
           aria-label={`Clear day: ${group.title}`}
           onClick={() => onClear(group)}
-          className={`${quietButton} ${quietDanger} self-center`}
+          className={`${clearButton} ml-1 self-center`}
         >
+          <Icon name="trash" size={12} />
           Clear day
         </button>
       </div>
@@ -522,8 +523,8 @@ export function HistoryScreen() {
             {summary}
           </span>
           {mine !== null && mine.items.length > 0 && (
-            <button type="button" onClick={() => setAsking({ kind: "all" })} className={`${quietButton} ${quietDanger}`}>
-              <Icon name="trash" size={12} />
+            <button type="button" onClick={() => setAsking({ kind: "all" })} className={clearButton}>
+              <Icon name="trash" size={13} />
               Clear all history
             </button>
           )}
@@ -610,7 +611,7 @@ export function HistoryScreen() {
             ref={scroller}
             data-testid="history-list"
             // The offset is adjusted here when rows arrive on top, so the browser must not do it as well.
-            className="h-full overflow-y-auto pb-8 [overflow-anchor:none]"
+            className="h-full overflow-y-auto pr-4 pb-8 [scrollbar-gutter:stable] [overflow-anchor:none]"
           >
             <div className={`${COLUMNS} ${label} h-7 border-b border-rule text-muted`}>
               <span>Time</span>

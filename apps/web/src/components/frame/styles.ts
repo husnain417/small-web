@@ -53,6 +53,9 @@ export const textLink = "m-colors text-accent underline hover:text-accent-dark";
 export const quietButton =
   "m-colors m-press flex h-[22px] flex-none items-center gap-1 rounded border border-field px-1.5 text-[12px] leading-none font-medium text-muted hover:border-dash hover:bg-row hover:text-ink";
 export const quietDanger = "hover:border-accent hover:text-accent";
+/** A button that clears history: always in the accent colour, so it is seen before it is needed. */
+export const clearButton =
+  "m-colors m-press flex h-[26px] flex-none items-center gap-1.5 rounded-md border border-accent bg-accent/10 px-2.5 text-[13px] leading-none font-semibold text-accent hover:bg-accent hover:text-white";
 
 /** The button that does what a dialog or a form is for. */
 export const mainButton =
