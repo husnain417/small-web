@@ -84,20 +84,42 @@ export class SeedService {
     );
 
     await this.visits.bulkWrite(
-      SEED_VISITS.map((visit) => ({
-        updateOne: {
-          filter: { _id: new Types.ObjectId(visit.id) },
-          update: {
-            $set: {
-              personId: personId(visit.person),
-              address: normalizeAddress(visit.address),
-              at: new Date(SEED_BASE_TIME + visit.atSeconds * 1000),
-              via: visit.via,
+      SEED_VISITS.map((visit) => {
+        const optional = {
+          from: visit.from === undefined ? null : normalizeAddress(visit.from),
+          query: visit.query ?? null,
+        };
+        const present = Object.entries(optional).filter(
+          ([, value]) => value !== null,
+        );
+        const absent = Object.entries(optional).filter(
+          ([, value]) => value === null,
+        );
+        return {
+          updateOne: {
+            filter: { _id: new Types.ObjectId(visit.id) },
+            update: {
+              $set: {
+                personId: personId(visit.person),
+                address: normalizeAddress(visit.address),
+                at: new Date(SEED_BASE_TIME + visit.atSeconds * 1000),
+                via: visit.via,
+                ...Object.fromEntries(present),
+              },
+              // A seeded visit has exactly the seed's fields, so a `from` or
+              // `query` it should not have is removed on a re-run.
+              ...(absent.length > 0
+                ? {
+                    $unset: Object.fromEntries(
+                      absent.map(([key]) => [key, '']),
+                    ),
+                  }
+                : {}),
             },
+            upsert: true,
           },
-          upsert: true,
-        },
-      })),
+        };
+      }),
     );
 
     return {

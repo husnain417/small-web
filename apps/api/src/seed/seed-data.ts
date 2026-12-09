@@ -29,6 +29,10 @@ export interface SeedVisit {
   address: string;
   atSeconds: number;
   via: VisitVia;
+  /** The page before, on `link` and `back_forward` visits. */
+  from?: string;
+  /** The words searched, on `search` visits. */
+  query?: string;
 }
 
 const fixedId = (kind: number, n: number): string =>
@@ -255,9 +259,12 @@ export const SEED_SITES: SeedSite[] = sites.map((site, index) => ({
   ...site,
 }));
 
-type Step = [atSeconds: number, address: string, via: VisitVia];
+type Step = [atSeconds: number, address: string, via: VisitVia, query?: string];
 
-/** About an hour of browsing. A `link` step follows a link on the page before it. */
+/**
+ * About an hour of browsing. A `link` step follows a link on the page before
+ * it, and a `search` step carries words that are in the page it found.
+ */
 const trails: Record<string, Step[]> = {
   // A long loop along the shore, then a dead link.
   mara: [
@@ -279,12 +286,12 @@ const trails: Record<string, Step[]> = {
     [780, 'fermentation.zz', 'link'],
     [930, 'kitchen-garden.zz', 'link'],
     [1050, 'compost.zz', 'link'],
-    [1200, 'mushrooms.zz', 'search'],
+    [1200, 'mushrooms.zz', 'search', 'fly agaric'],
     [1500, 'sourdough.zz', 'history'],
     [1620, 'bread-oven.zz', 'typed'],
   ],
   ines: [
-    [1300, 'compost.zz', 'search'],
+    [1300, 'compost.zz', 'search', 'compost heap'],
     [1400, 'mushrooms.zz', 'link'],
     [1520, 'kitchen-garden.zz', 'link'],
     [1650, 'birdlog.zz', 'link'],
@@ -303,7 +310,7 @@ const trails: Record<string, Step[]> = {
     [2560, 'sourdough.zz', 'link'],
     [2600, 'fermentation.zz', 'back_forward'],
     [2900, 'nightsky.zz', 'history'],
-    [3000, 'birdlog.zz', 'search'],
+    [3000, 'birdlog.zz', 'search', 'dunlin'],
   ],
   // Has been nearly everywhere: nine of the ten sites.
   felix: [
@@ -312,7 +319,7 @@ const trails: Record<string, Step[]> = {
     [400, 'birdlog.zz', 'link'],
     [520, 'saltmarsh.zz', 'link'],
     [640, 'tidepool.zz', 'link'],
-    [1000, 'sourdough.zz', 'search'],
+    [1000, 'sourdough.zz', 'search', 'sourdough starter'],
     [1130, 'kitchen-garden.zz', 'link'],
     [1260, 'compost.zz', 'link'],
     [1380, 'mushrooms.zz', 'link'],
@@ -328,11 +335,17 @@ const trails: Record<string, Step[]> = {
 
 export const SEED_VISITS: SeedVisit[] = Object.entries(trails)
   .flatMap(([person, steps]) =>
-    steps.map(([atSeconds, address, via]) => ({
+    steps.map(([atSeconds, address, via, query], index) => ({
       person,
       address,
       atSeconds,
       via,
+      // Where they were a step earlier: the page with the link, or the page
+      // they came back from.
+      ...(via === 'link' || via === 'back_forward'
+        ? { from: steps[index - 1][1] }
+        : {}),
+      ...(query === undefined ? {} : { query }),
     })),
   )
   .map((visit, index) => ({ id: fixedId(3, index + 1), ...visit }));

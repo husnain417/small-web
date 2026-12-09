@@ -21,17 +21,30 @@ import { Visit, VISIT_VIA, VisitVia } from './visit.schema.js';
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
 
-export const recordVisitSchema = z.object({
-  personId: objectIdSchema,
-  // Normalised first, then measured, the same order as publishing. Any shape
-  // is recorded: history shows what was typed.
-  address: z
-    .string()
-    .max(ADDRESS_MAX_RAW_LENGTH)
-    .transform(normalizeAddress)
-    .pipe(z.string().min(1).max(ADDRESS_MAX_LENGTH)),
-  via: z.enum(VISIT_VIA),
-});
+export const QUERY_MAX_LENGTH = 200;
+
+// Normalised first, then measured, the same order as publishing. Any shape
+// is recorded: history shows what was typed.
+const visitAddressSchema = z
+  .string()
+  .max(ADDRESS_MAX_RAW_LENGTH)
+  .transform(normalizeAddress)
+  .pipe(z.string().min(1).max(ADDRESS_MAX_LENGTH));
+
+export const recordVisitSchema = z
+  .object({
+    personId: objectIdSchema,
+    address: visitAddressSchema,
+    via: z.enum(VISIT_VIA),
+    /** The page the person was on before. Same rule as `address`. */
+    from: visitAddressSchema.optional(),
+    /** The words searched. Plain data: stored as typed, never interpreted. */
+    query: z.string().trim().min(1).max(QUERY_MAX_LENGTH).optional(),
+  })
+  .refine((input) => input.query === undefined || input.via === 'search', {
+    path: ['query'],
+    message: 'is only allowed when via is search',
+  });
 export type RecordVisitInput = z.infer<typeof recordVisitSchema>;
 
 export const listVisitsSchema = querySchema({
@@ -53,6 +66,10 @@ export interface RecordedVisit {
   address: string;
   at: Date;
   via: VisitVia;
+  /** The page they were on before, or null when it was not recorded. */
+  from: string | null;
+  /** The words searched, or null. Only ever set when `via` is `search`. */
+  query: string | null;
 }
 
 export interface HistoryItem {
@@ -60,6 +77,8 @@ export interface HistoryItem {
   address: string;
   at: Date;
   via: VisitVia;
+  from: string | null;
+  query: string | null;
   /** Title of the site at the address now, or null when there is none. */
   title: string | null;
   exists: boolean;
@@ -85,6 +104,8 @@ export class VisitsService {
       address: input.address,
       at: new Date(),
       via: input.via,
+      from: input.from,
+      query: input.query,
     });
     return {
       id: String(visit._id),
@@ -92,6 +113,8 @@ export class VisitsService {
       address: visit.address,
       at: visit.at,
       via: visit.via,
+      from: visit.from ?? null,
+      query: visit.query ?? null,
     };
   }
 
@@ -123,6 +146,8 @@ export class VisitsService {
         address: visit.address,
         at: visit.at,
         via: visit.via,
+        from: visit.from ?? null,
+        query: visit.query ?? null,
         title: titles.get(visit.address) ?? null,
         exists: titles.has(visit.address),
       })),

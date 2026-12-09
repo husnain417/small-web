@@ -13,6 +13,8 @@ interface Item {
   address: string;
   at: string;
   via: string;
+  from: string | null;
+  query: string | null;
   title: string | null;
   exists: boolean;
 }
@@ -98,6 +100,8 @@ describe('visits', () => {
         address: 'tidepool.zz',
         at: expect.any(String),
         via: 'typed',
+        from: null,
+        query: null,
       });
       const at = Date.parse(response.body.at);
       expect(at).toBeGreaterThanOrEqual(before);
@@ -201,6 +205,128 @@ describe('visits', () => {
       expect(await app.visits.countDocuments()).toBe(0);
     });
 
+    it('records where a link was followed from, normalised', async () => {
+      const response = await record({
+        personId: maraId,
+        address: 'tidepool.zz',
+        via: 'link',
+        from: ' HTTP://Saltmarsh.ZZ/ ',
+      }).expect(201);
+
+      expect(response.body).toMatchObject({
+        via: 'link',
+        from: 'saltmarsh.zz',
+        query: null,
+      });
+      const stored = await app.visits.findById(response.body.id).lean();
+      expect(stored?.from).toBe('saltmarsh.zz');
+      expect(stored).not.toHaveProperty('query');
+    });
+
+    it('records the words of a search, trimmed and otherwise as typed', async () => {
+      const response = await record({
+        personId: maraId,
+        address: 'tidepool.zz',
+        via: 'search',
+        query: '  Low  TIDE <b>$ne</b> ',
+      }).expect(201);
+
+      expect(response.body).toMatchObject({
+        via: 'search',
+        from: null,
+        query: 'Low  TIDE <b>$ne</b>',
+      });
+      const stored = await app.visits.findById(response.body.id).lean();
+      expect(stored?.query).toBe('Low  TIDE <b>$ne</b>');
+      expect(stored).not.toHaveProperty('from');
+    });
+
+    it.each(VISIT_VIA)('accepts a from with via "%s"', async (via) => {
+      const response = await record({
+        personId: maraId,
+        address: 'tidepool.zz',
+        via,
+        from: 'nowhere.zz',
+      }).expect(201);
+      expect(response.body.from).toBe('nowhere.zz');
+    });
+
+    it('accepts a search with both a from and a query, at their longest', async () => {
+      const response = await record({
+        personId: maraId,
+        address: 'tidepool.zz',
+        via: 'search',
+        from: `https://${'a'.repeat(253)}/`,
+        query: 'q'.repeat(200),
+      }).expect(201);
+      expect(response.body.from).toBe('a'.repeat(253));
+      expect(response.body.query).toBe('q'.repeat(200));
+    });
+
+    it('stores neither field when neither is sent', async () => {
+      const response = await record({
+        personId: maraId,
+        address: 'tidepool.zz',
+        via: 'search',
+      }).expect(201);
+      expect(response.body).toMatchObject({ from: null, query: null });
+      const stored = await app.visits.findById(response.body.id).lean();
+      expect(stored).not.toHaveProperty('from');
+      expect(stored).not.toHaveProperty('query');
+    });
+
+    it.each([
+      ['a from that is a number', { from: 7 }, 'from'],
+      ['a from that is null', { from: null }, 'from'],
+      ['a from that is an object', { from: { $ne: null } }, 'from'],
+      ['an empty from', { from: '' }, 'from'],
+      ['a blank from', { from: '   ' }, 'from'],
+      ['a from that is only a scheme', { from: 'http://' }, 'from'],
+      ['a from over 253 characters', { from: 'a'.repeat(254) }, 'from'],
+      ['a huge from', { from: 'a'.repeat(2049) }, 'from'],
+      ['a query that is a number', { query: 7 }, 'query'],
+      ['a query that is null', { query: null }, 'query'],
+      ['a query that is an array', { query: ['tide'] }, 'query'],
+      ['an empty query', { query: '' }, 'query'],
+      ['a blank query', { query: ' \t ' }, 'query'],
+      ['a query over 200 characters', { query: 'q'.repeat(201) }, 'query'],
+    ])('refuses %s', async (_name, overrides, field) => {
+      const response = await record({
+        personId: maraId,
+        address: 'tidepool.zz',
+        via: 'search',
+        ...overrides,
+      }).expect(400);
+
+      expect(response.body).toMatchObject({
+        statusCode: 400,
+        code: 'validation_failed',
+        message: expect.any(String),
+        details: [expect.stringMatching(new RegExp(`^${field}: `))],
+      });
+      expect(await app.visits.countDocuments()).toBe(0);
+    });
+
+    it.each(VISIT_VIA.filter((via) => via !== 'search'))(
+      'refuses a query with via "%s"',
+      async (via) => {
+        const response = await record({
+          personId: maraId,
+          address: 'tidepool.zz',
+          via,
+          query: 'tide',
+        }).expect(400);
+
+        expect(response.body).toEqual({
+          statusCode: 400,
+          code: 'validation_failed',
+          message: expect.any(String),
+          details: ['query: is only allowed when via is search'],
+        });
+        expect(await app.visits.countDocuments()).toBe(0);
+      },
+    );
+
     it('refuses a person who does not exist', async () => {
       const response = await record({
         personId: UNKNOWN_ID,
@@ -240,6 +366,8 @@ describe('visits', () => {
             address: 'not an address!',
             at: '2026-03-14T09:00:30.000Z',
             via: 'typed',
+            from: null,
+            query: null,
             title: null,
             exists: false,
           },
@@ -248,6 +376,8 @@ describe('visits', () => {
             address: 'nowhere.zz',
             at: '2026-03-14T09:00:20.000Z',
             via: 'link',
+            from: null,
+            query: null,
             title: null,
             exists: false,
           },
@@ -256,12 +386,60 @@ describe('visits', () => {
             address: 'tidepool.zz',
             at: '2026-03-14T09:00:10.000Z',
             via: 'search',
+            from: null,
+            query: null,
             title: 'Tidepool Notes',
             exists: true,
           },
         ],
         nextCursor: null,
       });
+    });
+
+    it('gives back the from and the query that were recorded', async () => {
+      const record = (body: Record<string, unknown>) =>
+        request(app.server)
+          .post('/visits')
+          .send({ personId: maraId, ...body })
+          .expect(201);
+      await record({ address: 'tidepool.zz', via: 'search', query: ' tide ' });
+      await record({
+        address: 'saltmarsh.zz',
+        via: 'link',
+        from: 'Tidepool.zz/',
+      });
+      await record({
+        address: 'tidepool.zz',
+        via: 'back_forward',
+        from: 'saltmarsh.zz',
+      });
+      await record({ address: 'nowhere.zz', via: 'typed' });
+
+      const page = await history({ personId: maraId });
+
+      expect(
+        page.items.map(({ address, via, from, query }) => ({
+          address,
+          via,
+          from,
+          query,
+        })),
+      ).toEqual([
+        { address: 'nowhere.zz', via: 'typed', from: null, query: null },
+        {
+          address: 'tidepool.zz',
+          via: 'back_forward',
+          from: 'saltmarsh.zz',
+          query: null,
+        },
+        {
+          address: 'saltmarsh.zz',
+          via: 'link',
+          from: 'tidepool.zz',
+          query: null,
+        },
+        { address: 'tidepool.zz', via: 'search', from: null, query: 'tide' },
+      ]);
     });
 
     it('pages through everything once, in order, when many visits share a time', async () => {

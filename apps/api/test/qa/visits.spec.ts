@@ -11,6 +11,8 @@ interface Item {
   address: string;
   at: string;
   via: string;
+  from: string | null;
+  query: string | null;
   title: string | null;
   exists: boolean;
 }
@@ -134,8 +136,10 @@ describe('QA history', () => {
       expect(Object.keys(response.body).sort()).toEqual([
         'address',
         'at',
+        'from',
         'id',
         'personId',
+        'query',
         'via',
       ]);
       expect(response.body.id).toMatch(HEX24);
@@ -186,6 +190,8 @@ describe('QA history', () => {
           address: 'nowhere.zz',
           at: expect.stringMatching(ISO),
           via: 'link',
+          from: null,
+          query: null,
           title: null,
           exists: false,
         },
@@ -482,7 +488,9 @@ describe('QA history', () => {
         'address',
         'at',
         'exists',
+        'from',
         'id',
+        'query',
         'title',
         'via',
       ]);

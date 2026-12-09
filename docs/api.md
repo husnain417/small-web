@@ -154,15 +154,34 @@ Record that a person arrived at an address. The server sets `at`.
 | `personId` | Id of an existing person. |
 | `address` | String, 2048 characters at most as sent, and 1 to 253 once normalised. It does not have to exist or be a valid address. |
 | `via` | `typed`, `link`, `search`, `history` or `back_forward`. |
+| `from` | Optional, with any `via`. String: the address of the page the person was on when they followed the link or went back or forward. Same rule as `address`: 2048 characters at most as sent, 1 to 253 once normalised, and it does not have to exist. |
+| `query` | Optional, only with `via: search`. String: the words searched. Trimmed, then 1 to 200 characters. Stored as typed apart from the trimming and never interpreted: show it as plain text. |
 
-- 201: `{ id, personId, address, at, via }` with the normalised address.
+Leave `from` and `query` out when there is nothing to say. `null`, an empty string or a blank one is a 400, and so is a `query` sent with any `via` other than `search` (`details` is `["query: is only allowed when via is search"]`).
+
+- 201: `{ id, personId, address, at, via, from, query }` with the normalised `address` and `from`. `from` and `query` are always there, `null` when they were not sent.
 - 400 `validation_failed` or `no_such_person`.
 
 ```
 POST /visits
 { "personId": "5eed00010000000000000001", "address": "Nowhere.zz", "via": "typed" }
 201
-{ "id": "6b194cc6236e5127900e7f74", "personId": "5eed00010000000000000001", "address": "nowhere.zz", "at": "2026-12-09T12:00:00.000Z", "via": "typed" }
+{ "id": "6b194cc6236e5127900e7f74", "personId": "5eed00010000000000000001", "address": "nowhere.zz", "at": "2026-12-09T12:00:00.000Z", "via": "typed", "from": null, "query": null }
+
+POST /visits
+{ "personId": "5eed00010000000000000001", "address": "saltmarsh.zz", "via": "link", "from": "http://Tidepool.zz/" }
+201
+{ "id": "6b194cc6236e5127900e7f75", "personId": "5eed00010000000000000001", "address": "saltmarsh.zz", "at": "2026-12-09T12:00:05.000Z", "via": "link", "from": "tidepool.zz", "query": null }
+
+POST /visits
+{ "personId": "5eed00010000000000000001", "address": "tidepool.zz", "via": "search", "query": " low tide " }
+201
+{ "id": "6b194cc6236e5127900e7f76", "personId": "5eed00010000000000000001", "address": "tidepool.zz", "at": "2026-12-09T12:00:09.000Z", "via": "search", "from": null, "query": "low tide" }
+
+POST /visits
+{ "personId": "5eed00010000000000000001", "address": "tidepool.zz", "via": "typed", "query": "tide" }
+400
+{ "statusCode": 400, "code": "validation_failed", "message": "The request is not valid.", "details": ["query: is only allowed when via is search"] }
 ```
 
 ## GET /visits?personId=&cursor=&limit=
@@ -172,7 +191,7 @@ One person's history, newest first.
 - `personId`: required.
 - `limit`: 1 to 100 in plain digits (`5`, not `1e1` or `+5`), 50 when left out.
 - `cursor`: leave out for the first page. For the next page send the `nextCursor` of the page before, unchanged. Treat it as opaque.
-- 200: `{ items, nextCursor }`. `nextCursor` is `null` on the last page. Each item is `{ id, address, at, via, title, exists }`. `exists` says whether a site is at the address now, and `title` is its title or `null`.
+- 200: `{ items, nextCursor }`. `nextCursor` is `null` on the last page. Each item is `{ id, address, at, via, from, query, title, exists }`. `from` is the page the person came from and `query` the words they searched, as recorded by `POST /visits`; both keys are always there, `null` when nothing was recorded. `exists` says whether a site is at the address now, and `title` is its title or `null`.
 - 400 `validation_failed`, `invalid_cursor` or `no_such_person`.
 
 Visits recorded while you page do not move the pages you have not fetched yet. They show up when you start again from the first page.
@@ -182,8 +201,8 @@ GET /visits?personId=5eed00010000000000000001&limit=2
 200
 {
   "items": [
-    { "id": "5eed0003000000000000000e", "address": "tidepool.zz", "at": "2026-03-14T09:58:00.000Z", "via": "back_forward", "title": "Tidepool Notes", "exists": true },
-    { "id": "5eed0003000000000000000d", "address": "gone.zz", "at": "2026-03-14T09:55:00.000Z", "via": "link", "title": null, "exists": false }
+    { "id": "5eed0003000000000000000e", "address": "tidepool.zz", "at": "2026-03-14T09:58:00.000Z", "via": "back_forward", "from": "gone.zz", "query": null, "title": "Tidepool Notes", "exists": true },
+    { "id": "5eed0003000000000000000d", "address": "gone.zz", "at": "2026-03-14T09:55:00.000Z", "via": "link", "from": "tidepool.zz", "query": null, "title": null, "exists": false }
   ],
   "nextCursor": "MTc3MzQ4MjEwMDAwMF81ZWVkMDAwMzAwMDAwMDAwMDAwMDAwMGQ"
 }

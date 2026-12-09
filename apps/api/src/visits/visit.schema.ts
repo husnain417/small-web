@@ -30,6 +30,14 @@ export class Visit {
 
   @Prop({ type: String, required: true, enum: VISIT_VIA })
   via: VisitVia;
+
+  /** Normalised address of the page they were on before. It may not exist. */
+  @Prop({ type: String })
+  from?: string;
+
+  /** The words searched, as typed apart from trimming. Only with `search`. */
+  @Prop({ type: String })
+  query?: string;
 }
 
 export type VisitDocument = HydratedDocument<Visit>;

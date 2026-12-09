@@ -46,6 +46,7 @@ Each line is a decision made so far, or something knowingly left out.
 - `pnpm seed` builds the API and runs `dist/seed/seed.js`. No TypeScript runner was added, because the decorators need a real compile and `nest build` is already there.
 - Seed content goes through the same `normalizeAddress`, `sanitizeSiteHtml` and `htmlToText` as real publishing.
 - Idempotent: people are upserted by `name`, sites by `address`, visits by a fixed `_id`. Running it twice changes nothing.
+- Seeded `link` and `back_forward` visits have the page before in that person's trail as `from`, and seeded `search` visits have a `query` whose words are in the page they found. A re-run sets these on visits seeded before the fields existed, and removes a `from` or `query` a seeded visit should not have.
 - Deterministic: every `_id` is fixed and every time is an offset from one constant. No clock, no random numbers.
 - The seed never deletes. Sites and people a reviewer adds survive a second run. If a seed person's name already exists, the seed uses that person's existing id.
 - The seed owns the seed addresses. Re-running resets a seeded site's own fields to the seed values, so a page somebody published at a seed address before seeding is overwritten. Other addresses are never touched.
@@ -94,6 +95,8 @@ Each line is a decision made so far, or something knowingly left out.
 - The next page is the visits strictly after the cursor in `(at desc, _id desc)` order. Visits with the same `at` are ordered by `_id`, so ties never repeat or drop. New visits are always newer than the cursor, so they never shift later pages.
 - The query is written as `at <= cursor.at` plus an `$or` that drops the ties already served. The bound on `at` lets MongoDB read one ordered range of the `{ personId, at, _id }` index and stop after `limit + 1`. A test checks the plan has no sort stage.
 - The server fetches `limit + 1` to know whether a next page exists. `limit` is 1 to 100, 50 by default, in plain decimal digits only (`5`, not `1e1`, `0x10`, `+5` or ` 5 `). Leading zeros are accepted (`007` is 7). `limit[]=5` is an unknown parameter and so a 400, not a silent default.
+- A visit may carry `from` (the page the person was on before) and, for `via: search` only, `query` (the words searched), so history can say how they arrived. Both are optional and stored only when sent; the API returns them as `null` otherwise, so every item has one shape. They are copied at the time of the visit, not worked out later from the visit before, because that one may belong to another tab.
+- `from` follows the `address` rule exactly (normalised, 1 to 253, any shape, need not exist). `query` is trimmed, 1 to 200 characters, and otherwise kept as typed. A `query` with any other `via` is a 400 `validation_failed` on the `query` field, not silently dropped, and so is `null` for either field: leave the key out.
 - The cursor is not tied to a person. Sent with another `personId` it pages that person's history from the same instant, which leaks nothing in an API with no sign in.
 
 ## Tests

@@ -42,6 +42,8 @@ Person X arrived at address Y at time T.
 | `address` | string | The normalised address they arrived at. A string, not a site reference, so a visit to an address that never existed can be recorded. |
 | `at` | Date | When they arrived. |
 | `via` | `typed`, `link`, `search`, `history` or `back_forward` | How they arrived. The list is exported as `VISIT_VIA` from `visits/visit.schema.ts`. |
+| `from` | string, optional | The normalised address of the page they were on before: the page that had the link, or the page they went back or forward from. History shows it as "from saltmarsh.zz". A string like `address`, so it need not exist. Absent when it was not sent. |
+| `query` | string, optional | The words they searched, trimmed and otherwise as typed. History shows it as "searched tide". Only ever present when `via` is `search`. Plain data, never run as a search or parsed. |
 
 Indexes:
 
@@ -49,4 +51,4 @@ Indexes:
 
 ## Not indexed
 
-`sites.authorId` and `visits.address` have no index. Nothing built so far queries by them, and the data is small. Add one when an endpoint needs it.
+`sites.authorId`, `visits.address`, `visits.from` and `visits.query` have no index. Nothing built so far queries by them, and the data is small. Add one when an endpoint needs it.

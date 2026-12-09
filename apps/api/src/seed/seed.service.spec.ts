@@ -168,4 +168,78 @@ describe('SeedService', () => {
     );
     expect(widest).toBeGreaterThanOrEqual(stored.length - 1);
   });
+
+  it('says where every link and back or forward visit came from, and nothing for the rest', async () => {
+    const stored = await sites.find().lean();
+    const linksByAddress = new Map(
+      stored.map((site) => [site.address, linksOf(site.html)]),
+    );
+    const history = await visits.find().sort({ personId: 1, at: 1 }).lean();
+    const arrivedFrom = history.filter((visit) => visit.from !== undefined);
+    expect(arrivedFrom.some((visit) => visit.via === 'link')).toBe(true);
+    expect(arrivedFrom.some((visit) => visit.via === 'back_forward')).toBe(
+      true,
+    );
+
+    history.forEach((visit, index) => {
+      const label = `${visit.via} to ${visit.address}`;
+      if (visit.via !== 'link' && visit.via !== 'back_forward') {
+        expect(visit, label).not.toHaveProperty('from');
+        return;
+      }
+      // The page before in the same person's trail.
+      const previous = history[index - 1];
+      expect(previous.personId, label).toEqual(visit.personId);
+      expect(visit.from, label).toBe(previous.address);
+      if (visit.via === 'link') {
+        expect(linksByAddress.get(visit.from!), label).toContain(visit.address);
+      }
+    });
+  });
+
+  it('gives every search visit, and no other, words that are in the page it found', async () => {
+    const textByAddress = new Map(
+      (await sites.find().lean()).map((site) => [
+        site.address,
+        site.text.toLowerCase().split(/[^a-z0-9']+/),
+      ]),
+    );
+    const history = await visits.find().lean();
+    const searches = history.filter((visit) => visit.via === 'search');
+    expect(searches.length).toBeGreaterThan(0);
+
+    for (const visit of history) {
+      if (visit.via !== 'search') {
+        expect(visit, visit.via).not.toHaveProperty('query');
+        continue;
+      }
+      expect(visit.query, visit.address).toEqual(expect.any(String));
+      const words = visit.query!.toLowerCase().split(/\s+/);
+      expect(words.length).toBeGreaterThan(0);
+      for (const word of words) {
+        expect(textByAddress.get(visit.address), word).toContain(word);
+      }
+    }
+  });
+
+  it('brings seeded visits stored in an older shape up to date', async () => {
+    await seed.run();
+    const first = await snapshot();
+    const search = first.visits.find((visit) => visit.via === 'search')!;
+    const link = first.visits.find((visit) => visit.via === 'link')!;
+    const typed = first.visits.find((visit) => visit.via === 'typed')!;
+    // As an earlier seed wrote them, plus fields a seeded visit never has.
+    await visits.updateMany(
+      { _id: { $in: [search._id, link._id] } },
+      { $unset: { from: '', query: '' } },
+    );
+    await visits.updateOne(
+      { _id: typed._id },
+      { $set: { from: 'defaced.zz', query: 'defaced' } },
+    );
+
+    await seed.run();
+
+    expect(await snapshot()).toEqual(first);
+  });
 });
