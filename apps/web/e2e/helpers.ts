@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { API_URL } from "./env";
+import { API_URL, GATE_URL } from "./env";
 
 /*
  * An author's page is inside a sandboxed frame that runs no script. The tests
@@ -19,6 +19,7 @@ export interface Person {
 }
 
 export interface VisitRow {
+  id: string;
   address: string;
   via: string;
   from: string | null;
@@ -148,9 +149,11 @@ export async function expectPageShown(page: Page, address: string): Promise<void
       page.evaluate(() => {
         const frame = document.querySelector<HTMLIFrameElement>("main iframe");
         // The frame must be laid out too: while a route streams in, its markup can exist before it is shown.
+        // And it must be usable: the frame stays inert until the app's link listener is on its document.
         return (
           frame?.contentDocument?.URL === "about:srcdoc" &&
           frame.contentDocument.readyState === "complete" &&
+          !frame.inert &&
           frame.clientHeight > 0 &&
           frame.contentWindow!.innerHeight > 0
         );
@@ -204,7 +207,7 @@ export function frameScrollY(page: Page): Promise<number> {
 /** Does something that arrives at an address, and returns the visit the app recorded for it. */
 export async function recorded(page: Page, action: () => Promise<unknown>): Promise<VisitRow> {
   const [response] = await Promise.all([
-    page.waitForResponse((reply) => reply.url() === `${API_URL}/visits` && reply.request().method() === "POST"),
+    page.waitForResponse((reply) => reply.url() === `${GATE_URL}/visits` && reply.request().method() === "POST"),
     action(),
   ]);
   expect(response.status()).toBe(201);
@@ -248,3 +251,67 @@ export async function openHome(page: Page): Promise<void> {
 export function uniqueAddress(stem: string): string {
   return `${stem}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}.zz`;
 }
+
+/** The toasts on screen. */
+export const toasts = (page: Page): Locator => page.getByRole("region", { name: "Notifications" }).getByRole("listitem");
+
+/** The second line of the strip: "As you left it. ..." */
+export const stripNotice = (page: Page): Locator => strip(page).getByRole("status");
+
+/** The words of the page on screen, read from its frame. */
+export function frameText(page: Page): Promise<string> {
+  return page.evaluate(() => document.querySelector<HTMLIFrameElement>("main iframe")?.contentDocument?.body?.textContent ?? "");
+}
+
+/** Publishes a page through the API. */
+export async function publishPage(
+  request: APIRequestContext,
+  site: { address: string; title: string; html: string; authorId: string },
+): Promise<void> {
+  expect((await request.post(`${API_URL}/sites`, { data: site })).status()).toBe(201);
+}
+
+/** Saves a change to a page through the API, as its author. */
+export async function savePage(
+  request: APIRequestContext,
+  address: string,
+  changes: { title: string; html: string; personId: string },
+): Promise<void> {
+  expect((await request.put(`${API_URL}/sites/${address}`, { data: changes })).status()).toBe(200);
+}
+
+/** Deletes a page through the API, as its author. Fine if it is already gone. */
+export async function deletePage(request: APIRequestContext, address: string, personId: string): Promise<void> {
+  expect([204, 404]).toContain((await request.delete(`${API_URL}/sites/${address}?personId=${personId}`)).status());
+}
+
+/** Every visit of a person, newest first, read page by page. */
+export async function allVisits(request: APIRequestContext, personId: string): Promise<VisitRow[]> {
+  const visits: VisitRow[] = [];
+  let cursor: string | null = null;
+  do {
+    const reply = await request.get(`${API_URL}/visits?personId=${personId}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    const page = (await reply.json()) as { items: VisitRow[]; nextCursor: string | null };
+    visits.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return visits;
+}
+
+/** Tells the API gate what to do with the web app's requests from now on. A test's setting is undone when it ends. */
+export async function gate(
+  request: APIRequestContext,
+  rule: { mode: "pass" | "slow" | "down"; ms?: number; only?: string },
+): Promise<void> {
+  expect((await request.post(`${GATE_URL}/__gate`, { data: rule })).ok()).toBe(true);
+}
+
+/** A person by name. */
+export async function personNamed(request: APIRequestContext, name: string): Promise<Person> {
+  const person = (await getPeople(request)).find((each) => each.name === name);
+  if (!person) throw new Error(`Nobody is called ${name}.`);
+  return person;
+}
+
+/** Skeletons and spinners still on screen under the toolbar. None may be left once a screen has its answer. */
+export const stillLoading = (page: Page): Locator => page.locator('main [aria-busy="true"]');

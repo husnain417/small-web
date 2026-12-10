@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { API_URL } from "./env";
 import { toolbarField, expectPageShown, getPeople, openHome, recorded, searchFor, strip, uniqueAddress, toolbarLink } from "./helpers";
 
