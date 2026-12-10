@@ -2,6 +2,8 @@
 
 Next.js browser UI (`apps/web`), NestJS API (`apps/api`), MongoDB.
 
+Narrated walkthrough: https://www.loom.com/share/f329ea916e394956baefe82b6a47e3cb
+
 ```sh
 pnpm install
 pnpm db          # MongoDB in Docker on :27017
