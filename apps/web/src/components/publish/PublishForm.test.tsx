@@ -38,7 +38,7 @@ function setup(initialAddress = "") {
     address: screen.getByLabelText("Address") as HTMLInputElement,
     title: screen.getByLabelText(/^Title/) as HTMLInputElement,
     html: screen.getByLabelText("The page, in HTML") as HTMLTextAreaElement,
-    author: screen.getByLabelText("Publishing as") as HTMLSelectElement,
+    author: screen.getByLabelText("Publishing as") as HTMLInputElement,
     button: () => screen.getByRole("button", { name: /^Publish/ }) as HTMLButtonElement,
   };
 }
@@ -53,7 +53,7 @@ afterEach(cleanup);
 describe("PublishForm", () => {
   it("starts with the browsing person, a starter page and a disabled button", () => {
     const form = setup();
-    expect(form.author.value).toBe("1");
+    expect(form.author.value).toBe("felix");
     expect(form.html.value).toContain("<h1>");
     expect(form.button().disabled).toBe(true);
   });
@@ -85,19 +85,18 @@ describe("PublishForm", () => {
     expect(form.button().disabled).toBe(true);
   });
 
-  it("publishes as the chosen person, toasts and opens the new page as typed", async () => {
+  it("publishes as whoever is browsing, toasts and opens the new page as typed", async () => {
     publishSite.mockResolvedValue({ address: "rye.zz" });
     const form = setup();
-    await form.user.selectOptions(form.author, "2");
-    expect(screen.getByText("Publishing as mara")).toBeTruthy();
+    // No choice of name: it is whoever is browsing, shown and fixed.
+    expect(form.author.readOnly).toBe(true);
+    const signer = people.find((one) => one.name === form.author.value)!;
     await form.user.type(form.address, " Rye.zz ");
     await form.user.type(form.title, "Rye");
     await form.user.click(form.button());
     await waitFor(() => expect(go).toHaveBeenCalledExactlyOnceWith("rye.zz", { via: "typed" }));
-    expect(publishSite).toHaveBeenCalledExactlyOnceWith({ address: "Rye.zz", title: "Rye", html: form.html.value, authorId: "2" });
+    expect(publishSite).toHaveBeenCalledExactlyOnceWith({ address: "Rye.zz", title: "Rye", html: form.html.value, authorId: signer.id });
     expect(screen.getByText("Published rye.zz")).toBeTruthy();
-    // Publishing as someone does not change who is browsing.
-    expect(window.localStorage.getItem("smallweb:person")).toBeNull();
   });
 
   it("shows a refusal under its field and as a toast, and keeps what was typed", async () => {

@@ -54,8 +54,6 @@ export function PublishForm({
   const toast = useToast();
   const ids = useId();
 
-  /** Null until the person picks a name: until then it is whoever is browsing. */
-  const [pickedAuthor, setPickedAuthor] = useState<string | null>(null);
   const [address, setAddress] = useState(initialAddress);
   const [title, setTitle] = useState(editing?.title ?? "");
   const [html, setHtml] = useState(() => editing?.html ?? starterHtml(sites[0]?.address));
@@ -67,7 +65,7 @@ export function PublishForm({
 
   const author = editing
     ? (people.find((one) => one.id === editing.author.id) ?? null)
-    : (people.find((one) => one.id === pickedAuthor) ?? person);
+    : person;
   const note = addressNote(address, [...sites, ...lost.map((taken) => ({ address: taken }))]);
   const ready = editing
     ? title.trim() !== "" && html.trim() !== "" && person !== null
@@ -137,32 +135,15 @@ export function PublishForm({
               <label htmlFor={`${ids}-author`} className={fieldLabel}>
                 {editing ? "Written by" : "Publishing as"}
               </label>
-              <div className={`${formField} relative h-9`}>
-                <select
-                  id={`${ids}-author`}
-                  value={author?.id ?? ""}
-                  disabled={people.length === 0 || editing !== undefined}
-                  aria-invalid={problems?.fields.author ? true : undefined}
-                  aria-describedby={`${ids}-author-help`}
-                  onChange={(event) => {
-                    const next = people.find((one) => one.id === event.target.value);
-                    if (!next) return;
-                    setPickedAuthor(next.id);
-                    clear("author");
-                    toast.show(`Publishing as ${next.name}`);
-                  }}
-                  className="h-full w-full cursor-pointer appearance-none rounded-md bg-transparent pr-8 pl-2.5 text-[15px] font-semibold text-ink disabled:cursor-default disabled:opacity-100"
-                >
-                  {people.length === 0 && <option value="">nobody</option>}
-                  {editing && !author && <option value="">{editing.author.name}</option>}
-                  {people.map((one) => (
-                    <option key={one.id} value={one.id}>
-                      {one.name}
-                    </option>
-                  ))}
-                </select>
-                {!editing && <Icon name="chevron" size={14} className="pointer-events-none absolute top-[10px] right-2.5" />}
-              </div>
+              {/* Not a choice: a page is signed by whoever is browsing. To publish as someone else, browse as them. */}
+              <input
+                id={`${ids}-author`}
+                readOnly
+                value={author?.name ?? editing?.author.name ?? "nobody"}
+                aria-invalid={problems?.fields.author ? true : undefined}
+                aria-describedby={`${ids}-author-help`}
+                className={`${formField} h-9 cursor-default bg-strip px-2.5 text-[15px] font-semibold text-ink`}
+              />
             </div>
 
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -212,7 +193,7 @@ export function PublishForm({
           <p id={`${ids}-author-help`} className="mt-1 text-[12.5px] leading-[17px] text-muted">
             {editing
               ? "An address cannot change, and neither can the author. To move a page, publish it at a new address and delete this one."
-              : "Defaults to who is browsing; change it to publish as someone else."}
+              : "A page is signed by whoever is browsing. To publish as someone else, change Browsing as in the toolbar."}
           </p>
         </div>
 

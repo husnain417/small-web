@@ -162,20 +162,19 @@ test("publish: a hostile page is published, contained and findable; a taken addr
   await expect(field).toHaveValue("under_score.zz");
 });
 
-test("publishing as someone else does not change who is browsing", async ({ page, request }) => {
+test("a page is signed by whoever is browsing, and there is no choice of name on the form", async ({ page, request }) => {
   const people = await getPeople(request);
   const address = uniqueAddress("signed");
   await page.goto("/publish");
   const form = page.getByRole("form", { name: "A new page" });
-  await expect(form.getByLabel("Publishing as")).toHaveValue(people[0].id);
-  await form.getByLabel("Publishing as").selectOption(people[2].id);
-  await expect(page.getByRole("region", { name: "Notifications" })).toContainText(`Publishing as ${people[2].name}`);
+  await expect(form.getByLabel("Publishing as")).toHaveValue(people[0].name);
+  await expect(form.getByLabel("Publishing as")).not.toBeEditable();
+  await expect(form.getByRole("combobox")).toHaveCount(0);
   await form.getByLabel("Address", { exact: true }).fill(address);
-  await form.getByLabel(/^Title/).fill("Signed by another");
+  await form.getByLabel(/^Title/).fill("Signed by the reader");
   await form.getByRole("button", { name: /^Publish/ }).click();
   await expectPageShown(page, address);
-  await expect(strip(page)).toContainText(`by ${people[2].name}`);
-  await expect(page.getByRole("button", { name: /^Browsing as/ })).toContainText(people[0].name);
+  await expect(strip(page)).toContainText(`by ${people[0].name}`);
 });
 
 test("wandering opens a random page and says where", async ({ page }) => {
