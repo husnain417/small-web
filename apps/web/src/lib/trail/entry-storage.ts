@@ -1,7 +1,14 @@
 /**
  * What is remembered per history entry, kept in sessionStorage under the
- * Navigation API entry key. Not in `history.state`: Next.js owns and overwrites
- * that. sessionStorage lives exactly as long as the tab's history does.
+ * entry's key. Not in `history.state`: Next.js owns and overwrites that.
+ * sessionStorage lives exactly as long as the tab's history does.
+ *
+ * Two kinds of record. The entry record is small (what the stop is, a scroll
+ * offset, a list a screen wants back) and is what the trail is made of. The
+ * kept copy is the page as it was shown at the stop, which can be large. They
+ * are stored apart, and when storage runs out the copies give way first: a
+ * stop without its copy is fetched again, a trail that could not be written
+ * would be lost.
  */
 import type { DroppedStop, StopRecord } from "./types";
 
@@ -30,12 +37,28 @@ export interface EntryStorage {
   setData(key: string, name: string, value: unknown): void;
   readTrail(): SavedTrail | null;
   writeTrail(trail: SavedTrail): void;
-  /** Forget entries that are no longer on the trail or among the dropped. */
-  prune(keep: Iterable<string>): void;
+  /** The page as it was shown at a stop, or undefined when none is kept. */
+  readCopy<T>(key: string): T | undefined;
+  /**
+   * Keep the page as shown at a stop. False when it could not be kept (too
+   * large, storage full or blocked): then nothing is kept for the stop, not
+   * even an older copy, and a return to it asks the server.
+   */
+  writeCopy(key: string, value: unknown): boolean;
+  removeCopy(key: string): void;
+  /**
+   * Forget entries that are no longer on the trail or among the dropped
+   * (`keep`), and the kept copies of every stop that is not on the trail
+   * (`keepCopies`): a dropped stop keeps its name, not its page.
+   */
+  prune(keep: Iterable<string>, keepCopies: Iterable<string>): void;
 }
 
 const ENTRY_PREFIX = "smallweb:entry:";
+const COPY_PREFIX = "smallweb:copy:";
 const TRAIL_KEY = "smallweb:trail";
+/** A copy longer than this, as stored, is not kept. Pages are at most 200 KB of HTML. */
+export const COPY_MAX_CHARS = 600_000;
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
@@ -60,12 +83,48 @@ export function createEntryStorage(store: Store | null): EntryStorage {
       return null;
     }
   };
-  const set = (name: string, value: unknown): void => {
+  const names = (prefix: string): string[] => {
+    const found: string[] = [];
+    if (!store) return found;
     try {
-      store?.setItem(name, JSON.stringify(value));
+      for (let at = 0; at < store.length; at += 1) {
+        const name = store.key(at);
+        if (name?.startsWith(prefix)) found.push(name);
+      }
     } catch {
-      // Storage is full or blocked. The stop is simply not remembered.
+      // Storage cannot be read: there is nothing to list.
     }
+    return found;
+  };
+  const remove = (name: string): void => {
+    try {
+      store?.removeItem(name);
+    } catch {
+      // Nothing to remove if storage is blocked.
+    }
+  };
+  const tryToSet = (name: string, text: string): boolean => {
+    try {
+      if (!store) return false;
+      store.setItem(name, text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /** Writes, and when there is no room makes some by letting kept copies go, oldest stored first. */
+  const setMakingRoom = (name: string, text: string): boolean => {
+    if (tryToSet(name, text)) return true;
+    for (const copy of names(COPY_PREFIX)) {
+      if (copy === name) continue;
+      remove(copy);
+      if (tryToSet(name, text)) return true;
+    }
+    return false;
+  };
+  const set = (name: string, value: unknown): void => {
+    // If it still does not fit, or storage is blocked, the stop is simply not remembered.
+    setMakingRoom(name, JSON.stringify(value));
   };
   const read = (key: string): EntryRecord =>
     parse<EntryRecord>(get(ENTRY_PREFIX + key)) ?? {};
@@ -91,20 +150,28 @@ export function createEntryStorage(store: Store | null): EntryStorage {
     writeTrail(trail) {
       set(TRAIL_KEY, trail);
     },
-    prune(keep) {
-      if (!store) return;
+    readCopy<T>(key: string): T | undefined {
+      return parse<T>(get(COPY_PREFIX + key)) ?? undefined;
+    },
+    writeCopy(key, value) {
+      const name = COPY_PREFIX + key;
+      const text = JSON.stringify(value);
+      if (text.length <= COPY_MAX_CHARS && setMakingRoom(name, text)) return true;
+      // Never leave an older copy behind: it would be shown as the page that was left.
+      remove(name);
+      return false;
+    },
+    removeCopy(key) {
+      remove(COPY_PREFIX + key);
+    },
+    prune(keep, keepCopies) {
       const wanted = new Set(keep);
-      try {
-        const stale: string[] = [];
-        for (let at = 0; at < store.length; at += 1) {
-          const name = store.key(at);
-          if (name?.startsWith(ENTRY_PREFIX) && !wanted.has(name.slice(ENTRY_PREFIX.length))) {
-            stale.push(name);
-          }
-        }
-        for (const name of stale) store.removeItem(name);
-      } catch {
-        // Nothing to tidy if storage cannot be read.
+      const copies = new Set(keepCopies);
+      for (const name of names(ENTRY_PREFIX)) {
+        if (!wanted.has(name.slice(ENTRY_PREFIX.length))) remove(name);
+      }
+      for (const name of names(COPY_PREFIX)) {
+        if (!copies.has(name.slice(COPY_PREFIX.length))) remove(name);
       }
     },
   };

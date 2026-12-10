@@ -36,15 +36,12 @@ export function useTrail() {
     const { trail } = state;
     return {
       ready: state.ready,
-      /** False when the Navigation API is missing. Back and Forward still work. */
-      supported: state.supported,
       trail,
       current: currentStop(trail),
       backStop: backStop(trail),
       forwardStop: forwardStop(trail),
-      /** Without the Navigation API we cannot know, so the buttons stay enabled. */
-      canGoBack: state.ready && (!state.supported || canGoBack(trail)),
-      canGoForward: state.ready && (!state.supported || canGoForward(trail)),
+      canGoBack: state.ready && canGoBack(trail),
+      canGoForward: state.ready && canGoForward(trail),
       /** "trail 3 of 3", or an empty string before the trail is known. */
       position: positionText(trail),
       arrival: state.arrival,

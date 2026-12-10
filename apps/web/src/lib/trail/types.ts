@@ -37,7 +37,7 @@ export interface StopRecord extends StopInfo {
   resultCount?: number;
 }
 
-/** A stop on the trail. `key` is the Navigation API entry key of its history entry. */
+/** A stop on the trail. `key` is the key of its history entry, as the navigation adapter names it. */
 export interface TrailStop extends StopRecord {
   key: string;
 }

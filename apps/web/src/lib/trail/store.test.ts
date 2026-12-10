@@ -3,102 +3,67 @@ import type { VisitDraft } from "./arrival";
 import { createEntryStorage } from "./entry-storage";
 import { createGo, takePendingIntent } from "./intent";
 import { currentStop } from "./model";
-import type { AdapterEntry, NavChange, NavigationAdapter } from "./navigation-adapter";
+import { fakeBrowser } from "./fake-browser";
+import { createNavigationAdapter, type NavigationAdapter } from "./navigation-adapter";
 import { createTrailStore, type TrailStore } from "./store";
 import type { StopInfo } from "./types";
 
-/** sessionStorage, in memory. */
-function memoryStorage() {
-  const items = new Map<string, string>();
-  return {
-    getItem: (name: string) => items.get(name) ?? null,
-    setItem: (name: string, value: string) => void items.set(name, value),
-    removeItem: (name: string) => void items.delete(name),
-    key: (at: number) => [...items.keys()][at] ?? null,
-    get length() {
-      return items.size;
-    },
-  };
-}
-
 /**
- * A stand in for one tab: a list of history entries, a position, and the
- * events the Navigation API would fire. It behaves as a browser does: a push
- * from the middle throws away the entries ahead.
+ * One tab, as the store sees it: a fake browser (see `fake-browser.ts`) and the
+ * real navigation adapter over it. With `navigationApi` the adapter reads
+ * `window.navigation`; without, it keeps the list itself. Every test below runs
+ * both ways and must come out the same.
  */
-function fakeTab(startUrl: string) {
-  let nextKey = 1;
-  let entries: AdapterEntry[] = [{ key: "k1", url: startUrl }];
-  let index = 0;
-  let loadType: "navigate" | "reload" | "back_forward" = "navigate";
-  let listener: ((change: NavChange) => void) | null = null;
-  const session = memoryStorage();
-
-  const adapter: NavigationAdapter = {
-    supported: true,
-    entries: () => entries,
-    currentKey: () => entries[index].key,
-    initial: () => ({ type: loadType, fromKey: null }),
-    subscribe(next) {
-      listener = next;
-      return () => {
-        listener = null;
-      };
-    },
-    poll() {},
-    traverseTo(key) {
-      tab.traverse(entries.findIndex((entry) => entry.key === key));
-    },
-    back: () => tab.traverse(index - 1),
-    forward: () => tab.traverse(index + 1),
+function makeTab(startUrl: string, navigationApi: boolean) {
+  const browser = fakeBrowser(startUrl, { navigationApi });
+  let adapter: NavigationAdapter | null = null;
+  const start = (): TrailStore => {
+    adapter = createNavigationAdapter(browser.window, browser.session);
+    return createTrailStore({ adapter, storage: createEntryStorage(browser.session), location: browser.location });
   };
-
-  const location = () => {
-    const url = new URL(entries[index].url, "http://localhost:3000");
-    return { pathname: url.pathname, search: url.search, href: url.href };
-  };
-
-  const tab = {
-    adapter,
-    session,
-    location,
-    keys: () => entries.map((entry) => entry.key),
+  return {
+    session: browser.session,
+    location: browser.location,
+    /** The keys of the entries the adapter knows, oldest first. */
+    keys: () => adapter!.entries().map((entry) => entry.key),
     /** The router pushes a URL: a new entry after the current one. */
-    push(url: string) {
-      const fromKey = entries[index].key;
-      nextKey += 1;
-      entries = [...entries.slice(0, index + 1), { key: `k${nextKey}`, url }];
-      index = entries.length - 1;
-      listener?.({ type: "push", fromKey });
+    push: (url: string) => browser.push(url),
+    /** The router rewrites the current entry (Next.js does this often), with a state of its own. */
+    replace: (url?: string) => browser.replace(url),
+    /** The browser's own Back and Forward buttons. */
+    go: (delta: number) => browser.go(delta),
+    /** The store of the document now loaded. With "reload", the tab is reloaded first. */
+    open(type: "navigate" | "reload"): TrailStore {
+      if (type === "reload") browser.reload();
+      return start();
     },
-    /** The router rewrites the current entry (Next.js does this often). */
-    replace(url = entries[index].url) {
-      const fromKey = entries[index].key;
-      entries = entries.map((entry, at) => (at === index ? { ...entry, url } : entry));
-      listener?.({ type: "replace", fromKey });
+    /** A new document in the same tab, typed into the real address bar: no event reaches the old store. */
+    load(url: string): TrailStore {
+      browser.load(url);
+      return start();
     },
-    traverse(to: number) {
-      if (to < 0 || to >= entries.length || to === index) return;
-      const fromKey = entries[index].key;
-      index = to;
-      listener?.({ type: "traverse", fromKey });
-    },
-    /** A new document in the same tab: the store starts again over the same sessionStorage. */
-    open(type: "navigate" | "reload" | "back_forward"): TrailStore {
-      loadType = type;
-      listener = null;
-      return createTrailStore({ adapter, storage: createEntryStorage(session), location });
+    /** Back or Forward across a document load. */
+    traverseByLoad(delta: number): TrailStore {
+      browser.traverseByLoad(delta);
+      return start();
     },
   };
-  return tab;
 }
+
+const ADAPTERS: [string, boolean][] = [
+  ["with the Navigation API", true],
+  ["without the Navigation API", false],
+];
 
 const HOME: StopInfo = { kind: "home", title: "Home" };
 const page = (address: string, title = address): StopInfo => ({ kind: "page", address, title, author: "mara" });
 const nowhere = (address: string): StopInfo => ({ kind: "nowhere", address, title: address });
 
+describe.each(ADAPTERS)("the trail %s", (_name, navigationApi) => {
+const fakeTab = (startUrl: string) => makeTab(startUrl, navigationApi);
+
 describe("the trail store", () => {
-  let tab: ReturnType<typeof fakeTab>;
+  let tab: ReturnType<typeof makeTab>;
   let store: TrailStore;
   let recorded: VisitDraft[];
   const record = (visit: VisitDraft) => void recorded.push(visit);
@@ -327,9 +292,7 @@ describe("the trail store", () => {
     store.back();
     arrive(page("a.zz"));
     // Typed into the real address bar: a new document, no events for the old store.
-    tab.adapter.subscribe(() => {});
-    tab.push("/b/z.zz");
-    store = tab.open("navigate");
+    store = tab.load("/b/z.zz");
     arrive(page("z.zz"));
     expect(stops()).toEqual(["home", "a.zz", "z.zz"]);
     expect(store.getState().trail.dropped.map((lost) => [lost.stop.address, lost.position, lost.leftFrom])).toEqual([
@@ -438,22 +401,109 @@ describe("where this tab's trail starts", () => {
     expect(store.getState().trail.stops.map((stop) => stop.address)).toEqual(["tidepool.zz"]);
     expect(store.getState().trail.index).toBe(0);
     store.back();
-    expect(tab.adapter.currentKey()).toBe("k3");
+    expect(tab.location().pathname).toBe("/b/tidepool.zz");
 
     tab.push("/b/saltmarsh.zz");
     expect(store.getState().trail.stops).toHaveLength(2);
     store.back();
-    expect(tab.adapter.currentKey()).toBe("k3");
+    expect(tab.location().pathname).toBe("/b/tidepool.zz");
     store.back();
-    expect(tab.adapter.currentKey()).toBe("k3");
+    expect(tab.location().pathname).toBe("/b/tidepool.zz");
   });
 
   it("if the real Back button goes behind it, the trail grows to start there", () => {
     const tab = fakeTab("/");
     tab.push("/b/tidepool.zz");
     const store = tab.open("navigate");
-    tab.traverse(0);
+    tab.go(-1);
     expect(store.getState().trail.stops.map((stop) => stop.kind)).toEqual(["home", "page"]);
     expect(store.getState().trail.index).toBe(0);
   });
+});
+
+describe("across document loads, and what is kept with a stop", () => {
+  const page = (address: string): StopInfo => ({ kind: "page", address, title: address, author: "mara" });
+
+  it("Back and Forward across a document load are traversals from the stop that was left", () => {
+    takePendingIntent();
+    const tab = fakeTab("/");
+    const recorded: VisitDraft[] = [];
+    const record = (visit: VisitDraft) => void recorded.push(visit);
+    let store = tab.open("navigate");
+    store.arrive(HOME, record);
+    tab.push("/b/a.zz");
+    store.arrive(page("a.zz"), record);
+    // Typed into the real address bar: a new document.
+    store = tab.load("/b/b.zz");
+    store.arrive(page("b.zz"), record);
+    expect(store.getState().trail.stops.map((stop) => stop.address ?? stop.kind)).toEqual(["home", "a.zz", "b.zz"]);
+    expect(store.getState().trail.index).toBe(2);
+
+    store = tab.traverseByLoad(-1);
+    expect(store.getState().arrival?.type).toBe("traverse");
+    store.arrive(page("a.zz"), record);
+    expect(store.getState().trail.index).toBe(1);
+    expect(store.getState().trail.stops).toHaveLength(3);
+    expect(recorded.at(-1)).toEqual({ address: "a.zz", via: "back_forward", from: "b.zz" });
+
+    // And from there the stops on both sides are still within reach.
+    store.forward();
+    expect(tab.location().pathname).toBe("/b/b.zz");
+    store.jumpTo(store.getState().trail.stops[0].key);
+    expect(tab.location().pathname).toBe("/");
+    expect(store.getState().trail.index).toBe(0);
+  });
+
+  it("a stop dropped from the trail loses its kept page and keeps its name", () => {
+    takePendingIntent();
+    const tab = fakeTab("/");
+    const store = tab.open("navigate");
+    const arrive = (stop: StopInfo) => store.arrive(stop, () => undefined);
+    arrive(HOME);
+    tab.push("/b/a.zz");
+    arrive(page("a.zz"));
+    const a = store.currentKey();
+    expect(store.entries.writeCopy(a, { html: "<p>a</p>" })).toBe(true);
+    tab.push("/b/b.zz");
+    arrive(page("b.zz"));
+    const b = store.currentKey();
+    store.entries.writeCopy(b, { html: "<p>b</p>" });
+    store.back();
+    arrive(page("a.zz"));
+    expect(store.entries.readCopy(b)).toEqual({ html: "<p>b</p>" });
+
+    tab.push("/b/c.zz");
+    arrive(page("c.zz"));
+    expect(store.getState().trail.dropped.map((lost) => lost.stop.address)).toEqual(["b.zz"]);
+    expect(store.entries.readCopy(b)).toBeUndefined();
+    expect(store.entries.read(b).stop).toMatchObject({ address: "b.zz" });
+    expect(store.entries.readCopy(a)).toEqual({ html: "<p>a</p>" });
+  });
+
+  it("a drop that happened across a document load is cleaned up when the next document starts", () => {
+    takePendingIntent();
+    const tab = fakeTab("/");
+    let store = tab.open("navigate");
+    store.arrive(HOME, () => undefined);
+    tab.push("/b/a.zz");
+    store.arrive(page("a.zz"), () => undefined);
+    const a = store.currentKey();
+    store.entries.writeCopy(a, { html: "<p>a</p>" });
+    store.back();
+    store = tab.load("/b/z.zz");
+    expect(store.getState().trail.dropped.map((lost) => lost.stop.address)).toEqual(["a.zz"]);
+    expect(store.entries.readCopy(a)).toBeUndefined();
+  });
+
+  it("Back, Forward and a jump are refused for a stop that is not on the trail", () => {
+    const tab = fakeTab("/");
+    const store = tab.open("navigate");
+    store.jumpTo("no-such-key");
+    store.back();
+    store.forward();
+    expect(tab.location().pathname).toBe("/");
+    expect(store.getState().arrival?.seq).toBe(1);
+  });
+});
+
 });

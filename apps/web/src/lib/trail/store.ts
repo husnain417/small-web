@@ -26,8 +26,6 @@ import type { Arrival, StopInfo, StopRecord, Trail, TrailStop } from "./types";
 export interface TrailState {
   /** False on the server and until the browser's history has been read. */
   ready: boolean;
-  /** False when the Navigation API is missing: the trail is then only the current stop. */
-  supported: boolean;
   trail: Trail;
   /** The most recent arrival in this tab. */
   arrival: Arrival | null;
@@ -35,7 +33,6 @@ export interface TrailState {
 
 export const SERVER_TRAIL_STATE: TrailState = {
   ready: false,
-  supported: true,
   trail: EMPTY_TRAIL,
   arrival: null,
 };
@@ -111,7 +108,7 @@ export function createTrailStore(deps: {
     const keys = trail.stops.map((stop) => stop.key);
     storage.writeTrail({ first, keys, dropped: trail.dropped });
     if (state.trail === trail && state.arrival === arrival && state.ready) return;
-    state = { ready: true, supported: adapter.supported, trail, arrival };
+    state = { ready: true, trail, arrival };
     // The state above is already current for anyone who asks. Listeners are told
     // a moment later: the router changes history while React is committing, and
     // React must not be asked to render from inside that.
@@ -121,6 +118,12 @@ export function createTrailStore(deps: {
       notifying = false;
       for (const listener of listeners) listener();
     });
+  };
+
+  /** Stops that left the trail leave storage too; a dropped stop keeps its name and loses its kept page. */
+  const prune = (): void => {
+    const onTrail = trail.stops.map((stop) => stop.key);
+    storage.prune([...onTrail, ...trail.dropped.map((lost) => lost.stop.key)], onTrail);
   };
 
   const onChange = (change: NavChange): void => {
@@ -133,10 +136,7 @@ export function createTrailStore(deps: {
       };
       trail = trailReducer(trail, { type: "visit", stop: toStop(entry) });
       refresh();
-      storage.prune([
-        ...trail.stops.map((stop) => stop.key),
-        ...trail.dropped.map((lost) => lost.stop.key),
-      ]);
+      prune();
       seq += 1;
       arrival = { seq, type: "push", fromKey: change.fromKey, intent };
     } else if (change.type === "traverse") {
@@ -175,6 +175,8 @@ export function createTrailStore(deps: {
       first = adapter.currentKey();
     }
     refresh();
+    // A new document: stops may have been dropped while no code of ours was running.
+    prune();
     const initial = adapter.initial();
     seq = 1;
     arrival = {
@@ -201,7 +203,6 @@ export function createTrailStore(deps: {
       return () => listeners.delete(listener);
     },
     arrive(stop, record) {
-      adapter.poll();
       const location = deps.location();
       if (!arrival || !stopMatchesUrl(stop, location.pathname, location.search)) return;
 
@@ -261,16 +262,14 @@ export function createTrailStore(deps: {
     },
     back() {
       const stop = backStop(trail);
-      if (!adapter.supported) adapter.back();
-      else if (stop) adapter.traverseTo(stop.key);
+      if (stop) adapter.traverseTo(stop.key);
     },
     forward() {
       const stop = forwardStop(trail);
-      if (!adapter.supported) adapter.forward();
-      else if (stop) adapter.traverseTo(stop.key);
+      if (stop) adapter.traverseTo(stop.key);
     },
     jumpTo(key) {
-      if (adapter.supported && key !== adapter.currentKey()) adapter.traverseTo(key);
+      if (key !== adapter.currentKey() && trail.stops.some((stop) => stop.key === key)) adapter.traverseTo(key);
     },
     noteResultCount(key, count) {
       const stop = trail.stops.find((item) => item.key === key);
@@ -298,7 +297,7 @@ export function getTrailStore(): TrailStore {
       session = null;
     }
     browserStore = createTrailStore({
-      adapter: createNavigationAdapter(window),
+      adapter: createNavigationAdapter(window, session),
       storage: createEntryStorage(session),
       location: () => window.location,
     });
