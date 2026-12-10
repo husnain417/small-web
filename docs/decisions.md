@@ -95,13 +95,14 @@ The page is contained twice. The sandboxed frame in the web app (see "Containing
 
 ### The trail is the tab's history
 
-- The trail is not a list the app keeps. It is the tab's real session history, read through the Navigation API (`window.navigation`: `entries()`, `currentEntry`, `currententrychange`, `traverseTo`). So the toolbar's Back and Forward, the browser's own buttons, a mouse gesture and a keyboard shortcut all move along the same trail and can never disagree.
+- The trail is the tab's real session history. Where the browser has the Navigation API it is read through it (`window.navigation`: `entries()`, `currentEntry`, `currententrychange`, `traverseTo`). So the toolbar's Back and Forward, the browser's own buttons, a mouse gesture and a keyboard shortcut all move along the same trail and can never disagree.
 - The pure model in `lib/trail/model.ts` (visit, back, forward, jump, sync) is what the unit tests prove. At run time each browser event is fed through it and the result is checked against `navigation.entries()`; where they differ the browser wins.
 - Only our own entries count. The key of the first entry seen in this tab is kept in `sessionStorage`; the trail starts there and Back is disabled there.
-- Back, Forward and a click on a stop in the trail panel all call `navigation.traverseTo(key)` for the exact stop, never `history.go(n)`.
+- Back, Forward and a click on a stop in the trail panel all go to the exact stop by its key: `navigation.traverseTo(key)` with the Navigation API, `history.go(delta)` without it.
 - Dropped stops: going somewhere new from the middle of the trail makes the browser throw away the entries ahead. On every push the keys before and after are compared; the missing ones are the dropped stops, kept in `sessionStorage` and shown in the trail panel. Only the latest drop is remembered.
-- Without the Navigation API the app degrades: Back and Forward call `history.back()` and `history.forward()` and stay enabled, visits are still recorded (a `popstate` is a traversal, any other URL change is a push), and the trail panel says it can only show the current stop. Scroll and stop data are then keyed by URL.
-- Nothing is kept in `history.state`. Next.js owns it and overwrites it.
+- Without the Navigation API (Firefox and Safari until recently) the same trail is kept by a second adapter behind the same interface (`lib/trail/navigation-adapter.ts`), so nothing above it differs: the stops, the dropped stops, every `via`, the jump from the panel, restore on return, and Back and Forward enabled only where there is a stop to go to. How: every history entry carries a key in `history.state`; the ordered keys, the current one and each entry's place in the tab's history are kept in `sessionStorage`. Next.js rewrites `history.state` on its own navigations (it keeps other keys only on the first render and on Back and Forward) but calls `window.history.pushState` and `replaceState` to do it, and supports others calling them, so both are wrapped: a push gets a new key, a replace keeps the key. A push is announced from the wrapper; Back and Forward are read from `popstate` by the key of the entry arrived at; a push from the middle cuts the list, which is how the dropped stops are known. Places are counted in the tab's whole history (from `history.length` at a document load, plus one per push), so a jump is right even with another site's entries in between.
+- The same unit tests run against both adapters over one fake tab (`store.test.ts`, `navigation-adapter.test.ts`), and the end to end trail, restore, search and Nowhere specs run a second time with `window.navigation` removed.
+- `history.state` holds only that key. Everything else is in `sessionStorage`, because Next.js owns the rest of the state.
 
 ### How an arrival gets its `via`
 
@@ -113,10 +114,13 @@ The page is contained twice. The sandboxed frame in the web app (see "Containing
 
 ### What comes back on return, and where it is kept
 
-- Per history entry, in `sessionStorage` under the Navigation API entry key (`smallweb:entry:<key>`): what the stop is (kind, address or query, title, author), how it was first reached (`via`, `from`, the words searched, the text of the link), the scroll offset of the page view, and any named data a screen stores for itself through `useEntryData` (meant for the search results snapshot).
+- Per history entry, in `sessionStorage` under the entry's key (`smallweb:entry:<key>`): what the stop is (kind, address or query, title, author), how it was first reached (`via`, `from`, the words searched, the text of the link), the scroll offset of the page view, and any named data a screen stores for itself through `useEntryData` (meant for the search results snapshot).
 - `sessionStorage` lasts exactly as long as the tab's history, survives a reload, and is not shared between tabs, which is what a trail needs.
 - Scroll: the offset inside the page's frame is saved while scrolling (at most every 120 ms) and on leaving. On return by Back, Forward, a trail jump or a reload it is put back once the frame has loaded. A fresh navigation has a new entry key, so nothing is stored for it and it starts at the top.
-- The page itself is fetched again on return, so an update by its author shows.
+- A page gone back to is the page that was left. What an address screen shows (title, sanitised HTML, author, dates, the author's other pages, or the fact that nothing lived there with its mentions) is kept with the stop, apart from the small record, under `smallweb:copy:<key>`. On arrival by Back, Forward or a trail jump the screen is drawn from that copy at once, at the saved scroll offset, without asking the server (`ReturnGate` in the layout draws it in place of the route). Why: the person asked to go back, not to see a newer page under the same stop.
+- The server is then asked quietly. If the page has changed (`updatedAt`, title or HTML differ), was deleted, or a page was published where nothing was, the screen does not change: the strip gains a line, "As you left it. This page has changed since." (or "has been deleted since.", or "A page has been published here since."), with "Show latest", which draws the current version in place: same stop, no new visit, and that becomes the kept copy. If the check fails nothing is said.
+- A fresh arrival (typed, a link, a search result, a history row) and a reload always show the latest, and write the copy.
+- Storage limits: a copy over 600,000 characters is not kept; when `sessionStorage` is full, older copies are let go, and copies always give way to the trail's own records, so the trail is never lost to them. A stop with no copy falls back to fetching. Copies of stops dropped from the trail are removed (on every push and at every document load).
 - The strip says "back to this stop" or "forward to this stop" after a traversal. After a reload it goes back to how the stop was first reached.
 - Entries that are neither on the trail nor among the dropped stops are removed from `sessionStorage` on every push.
 
@@ -127,6 +131,7 @@ The page is contained twice. The sandboxed frame in the web app (see "Containing
 - `allow-same-origin` is there so that our code, outside the frame, can read the frame's document to catch link clicks and to save and restore scroll. It is safe only because scripts are off. The two must never be combined.
 - The `srcdoc` is a whole document we assemble: `<!doctype html><html><head><meta charset="utf-8">`, then the policy, then `<base target="_self">`, then the author's HTML in the body, unchanged. The policy is the first element after the charset, so it governs everything of the author's.
 - The policy is `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`. Nothing loads from the network: no image, font, stylesheet, frame or request, CSS `url()` and `@import` included. Only the author's own inline CSS applies. This closes the gap the back end leaves open by not parsing CSS.
+- Timing: the frame is `inert` (no click, focus or key reaches it) in the HTML the server sends and stays so until the link listener is attached to the document it shows, on every load. If a load ever leaves anything but our `srcdoc` document in the frame, it is made inert again and the document is put back. Every response of the app carries `frame-ancestors 'none'` and `X-Frame-Options: DENY` (`next.config.ts`), so the app cannot be drawn inside its own page view.
 - From outside, a listener on the frame's document cancels every click on a link (`preventDefault`), whatever the button or modifier, and every form submit. A plain click reads the raw `getAttribute("href")` and calls `go(href, { via: "link" })`. The frame itself never navigates. `mouseover` and `focusin` on a link show "This link goes to ..." in our frame; `mouseout` and `focusout` clear it.
 - Modified and middle clicks are cancelled and do nothing. The sandbox has no popups to give, and opening a new tab from our side was left out.
 - A link to `#something` scrolls the frame to that element. A `mailto:` link does nothing.
@@ -168,7 +173,7 @@ The page is contained twice. The sandboxed frame in the web app (see "Containing
 
 - The author of a page sees "Edit page" and "Delete page"; everyone else reads "Only <author> can edit or delete this page." Editing is the publish form at `/publish?edit=<address>` with the address and author locked: an address is the identity of a page.
 - Deleting asks first in a native `<dialog>`. Afterwards Nowhere appears in place: no navigation, no new stop, no new visit.
-- No stale copies. Pages are never cached on the server. For the copies the browser keeps for Back and Forward, the tab counts its own publishes, saves and deletes (`lib/content-stamp.ts`); each screen notes the count with its history entry, and a return to an entry drawn at an older count asks the server again. Limit: a change made in another tab or by another person is seen on the next fresh load, not on Back.
+- Pages are never cached on the server. An address screen returned to is drawn as it was left, with the notice above. For the browser's own lists that the router keeps (Home, the publish form), the tab counts its own publishes, saves and deletes (`lib/content-stamp.ts`); each screen notes the count with its history entry, and a return to an entry drawn at an older count asks the server again. Limit: for those lists, a change made in another tab or by another person is seen on the next fresh load, not on Back.
 - Removing a history row can be undone. The server cannot undo a delete, so the `DELETE` is held back while the "Removed from history" toast is up; Undo cancels it. Leaving History or closing the tab sends what is waiting at once.
 - There is one "Clear history" button, as in a browser. It asks how far back (the last hour, 24 hours, 7 days, or all), then names the exact moment the range starts from and asks again. The range is sent as `since`, an instant, so the person's time zone does not matter.
 
@@ -181,7 +186,7 @@ The page is contained twice. The sandboxed frame in the web app (see "Containing
 
 - Playwright drives a real Chromium against the web dev server and a real API, on ports 3100 and 3101 and the database `smallweb_e2e`, so a run cannot touch a development server or the development data. The setup drops and seeds that database.
 - What they prove: the trail through a walk, a branch and a reload; scroll restore inside the frame; the search snapshot; Nowhere as a stop and in History; the recorded `via`, `from` and `query` of every kind of arrival; history paging; publishing a hostile page and its containment; agreement with the real Back button; one visit per arrival and none for a reload.
-- What they do not prove: other browsers (the Navigation API fallback has unit tests only), the production build, behaviour when the API is down, and screen reader output.
+- What they do not prove: other browser engines (the fallback is run in Chromium with the Navigation API removed, not in Firefox or WebKit), the production build, and screen reader output.
 
 ## Left out on purpose
 
@@ -199,8 +204,9 @@ The page is contained twice. The sandboxed frame in the web app (see "Containing
 - Suggestions scan every page on every keystroke and stop scaling past a few thousand pages.
 - The snippet's highlight is a guess at the index's stemmer.
 - The seed overwrites whatever is published at a seed address.
-- A change made in another tab or by another person is seen on the next fresh load, not on Back.
-- Without the Navigation API there is no trail list, no drop detection, and an address visited twice in a row is recorded once.
+- On Home and the publish form, a change made in another tab or by another person is seen on the next fresh load, not on Back.
+- Without the Navigation API: entries of ours made before `sessionStorage` was cleared or blocked are unknown, so the trail then starts at the current stop; and after a `location.replace` style load from the middle of the trail the stops ahead are taken for dropped.
+- A kept copy does not change the tab title, which the router sets from the page as it is now.
 - A page restored from the browser's back/forward cache without a new document load is not recorded as a `back_forward` visit.
 - Scroll is restored for the page view only. The browser's own pages restore what they need through `useEntryData`.
 - The trail panel's stored state, the stored person and the trail arrive just after hydration, so they can flicker once on a full load. History and "Pick up where you left off" appear after hydration for the same reason.

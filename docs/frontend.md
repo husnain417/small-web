@@ -14,7 +14,10 @@ apps/web/src/
     ui/                   Skeleton, Spinner, EmptyState, ErrorState, ConfirmDialog
     home/ search/ history/ publish/   one screen each, with a pure `*-model` beside it
     page-view/
-      SandboxedPage       THE containment boundary (iframe, sandbox, policy, link listener)
+      SandboxedPage       THE containment boundary (iframe, sandbox, policy, link listener, inert until attached)
+      AddressScreen       draws an address from a `PageCopy`: fresh from the server, or the kept one
+      ReturnGate          on Back or Forward, draws the kept copy in the route's place, with the notice
+      page-copy.ts        the `PageCopy` shape, what changed since, and the loader used by server and browser
       PageView            joins SandboxedPage to go(), the link readout and scroll
       Nowhere             the page for an address with nothing at it
   lib/
@@ -23,12 +26,13 @@ apps/web/src/
       model.ts            the trail as plain data (pure, unit tested)
       arrival.ts          which visit an arrival is (pure)
       intent.ts           go() and the pending intent
-      navigation-adapter.ts  the only file that touches window.navigation / history
-      entry-storage.ts    per history entry data in sessionStorage
+      navigation-adapter.ts  the only file that touches window.navigation / history: two adapters, one interface
+      entry-storage.ts    per history entry data and kept page copies in sessionStorage
+      fake-browser.ts     a fake tab for the unit tests, with or without the Navigation API
       store.ts            ties the four together at run time
     person/               who is browsing
     toast/                ToastProvider and useToast
-    content-stamp.ts      counts this tab's publishes, saves and deletes, so Back never shows a stale copy
+    content-stamp.ts      counts this tab's publishes, saves and deletes, so Home and the publish form are asked for again on Back
 apps/web/e2e/             Playwright tests
 ```
 
@@ -70,7 +74,7 @@ snapshot.write({ ... });                      // whenever there is something to 
 - **History** (`/history`). Fetched in the browser, 50 at a time with the API cursor, more when the end of the list comes near (IntersectionObserver). The filter and the chips narrow the rows already loaded. The list is kept with the history entry (name `history`); on a return it is drawn from there, then the newest page is fetched and merged in (`withLatest`). Remove on a row holds its `DELETE /visits/:id` back until the toast with Undo ends (sent at once on leaving); Clear history is the one clear button: a first dialog offers the last hour, the last 24 hours, the last 7 days or all history, a second names the exact range and asks again, and only then `DELETE /visits?personId=` is sent, with `since` for a time range.
 - **Publish** (`/publish`, `?address=` prefills). The preview is `SandboxedPage`, the same component as the page view. API errors are mapped to fields in `publish-model.ts`.
 - **Edit** (`/publish?edit=<address>`). Fetches `GET /sites/:address` in the browser and renders the publish form with address and author locked; "Save changes" sends `PUT /sites/:address` as whoever is browsing.
-- **A page** (`/b/<address>`). Edit page and Delete page are offered to the author. Delete sends `DELETE /sites/:address`, then draws Nowhere in place.
+- **A page** (`/b/<address>`). The route builds a `PageCopy` on the server and hands it to `AddressScreen`, which keeps it with the stop. A return by Back or Forward is drawn from the kept copy by `ReturnGate`; see "What comes back on return" in `decisions.md`. Edit page and Delete page are offered to the author. Delete sends `DELETE /sites/:address`, then draws Nowhere in place.
 - **Nowhere**. Fetches `GET /search?q=<first label>` for "Pages that mention ...".
 
 ## Loading, empty and error states

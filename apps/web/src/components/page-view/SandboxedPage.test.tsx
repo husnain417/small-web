@@ -66,6 +66,21 @@ describe("SandboxedPage", () => {
     expect(container.querySelector("h1")).toBeNull();
     expect(container.querySelector("a")).toBeNull();
   });
+
+  it("is drawn inert, and stays inert for as long as our listener is not on the document it shows", () => {
+    const { container, unmount } = render(
+      <SandboxedPage html={AUTHOR_HTML} title="Tidepool Notes" onFollow={vi.fn()} onHover={vi.fn()} onReady={vi.fn()} onScroll={vi.fn()} />,
+    );
+    const frame = container.querySelector("iframe")!;
+    // jsdom never loads the srcdoc, which is the moment before a real frame has loaded: nothing may reach it.
+    expect(frame.hasAttribute("inert")).toBe(true);
+    expect(frame.dataset.armed).toBeUndefined();
+    // A document that is not ours finishing its load does not change that.
+    frame.dispatchEvent(new Event("load"));
+    expect(frame.hasAttribute("inert")).toBe(true);
+    expect(frame.dataset.armed).toBeUndefined();
+    unmount();
+  });
 });
 
 describe("watchFrameDocument", () => {

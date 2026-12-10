@@ -19,7 +19,17 @@
  * 3. The page goes nowhere on its own. Every click on a link is cancelled by
  *    our listener on the frame's document (`watchFrameDocument`) and handed to
  *    the browser's `go()` as the raw `href` text. The frame itself never
- *    navigates.
+ *    navigates:
+ *    a. Until that listener is in place the frame cannot be used at all. It
+ *       is drawn `inert` (no click, no focus, no key reaches it), and stays so
+ *       in the HTML the server sends, before any of our code has run. `arm`
+ *       lifts that only once the listener is attached, on every load.
+ *    b. If the frame's document is ever anything but the one we assembled
+ *       (checked on every load), the frame is made inert again and our
+ *       document is put back (`redraw`).
+ *    c. Every response of this app refuses to be shown in a frame
+ *       (`frame-ancestors 'none'`, in `next.config.ts`), so the app can never
+ *       appear inside its own page view.
  * 4. The page cannot draw outside its box. It is a separate document in an
  *    iframe, so `position: fixed` and friends stop at the frame's edge. The
  *    toolbar, the strip and the trail panel are outside it.
@@ -136,6 +146,30 @@ function decodeFragment(fragment: string): string {
 
 const SCROLL_SAVE_MS = 120;
 
+/** How often, for one page, a frame that has left our document is put back before it is left inert. */
+const REDRAW_AT_MOST = 3;
+
+/** Marks the frame usable. Only called with the link listener attached. */
+function arm(frame: HTMLIFrameElement): void {
+  frame.inert = false;
+  frame.dataset.armed = "true";
+}
+
+/** Makes the frame unusable: no click, focus or key reaches its document. */
+function disarm(frame: HTMLIFrameElement): void {
+  frame.inert = true;
+  delete frame.dataset.armed;
+}
+
+/** True when the frame holds the document assembled here and nothing else. */
+function showsOurDocument(frame: HTMLIFrameElement): boolean {
+  try {
+    return frame.contentDocument?.URL === "about:srcdoc";
+  } catch {
+    return false;
+  }
+}
+
 export function SandboxedPage({
   html,
   title,
@@ -154,6 +188,8 @@ export function SandboxedPage({
   onScroll(y: number): void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  /** The document last handed to the frame by this component. */
+  const shown = useRef<string | null>(null);
   const srcDoc = useMemo(() => buildSrcDoc(html), [html]);
   const follow = useEffectEvent(onFollow);
   const hover = useEffectEvent(onHover);
@@ -164,14 +200,16 @@ export function SandboxedPage({
     const element = frame.current;
     if (!element) return;
     let detach = () => {};
+    let redrawn = 0;
 
     const attach = () => {
       detach();
       detach = () => {};
+      disarm(element);
       const doc = element.contentDocument;
       const win = element.contentWindow;
       // Before the srcdoc has loaded the frame holds an empty about:blank document.
-      if (!doc || !win || doc.URL !== "about:srcdoc") return;
+      if (!doc || !win || !showsOurDocument(element)) return;
 
       const unwatch = watchFrameDocument(doc, {
         onFollow: (href, text) => follow(href, text),
@@ -197,14 +235,38 @@ export function SandboxedPage({
           scrolled(latest);
         }
       };
+      // The listener is in place: only now may the page be clicked.
+      arm(element);
       ready((y) => win.scrollTo(0, y));
     };
 
-    attach();
-    element.addEventListener("load", attach);
-    return () => {
-      element.removeEventListener("load", attach);
+    /** A document has finished loading in the frame. It must be ours. */
+    const onLoad = () => {
+      if (showsOurDocument(element)) {
+        attach();
+        return;
+      }
+      // The frame went somewhere. Nothing of ours is listening in there, so nothing in it may be used,
+      // and our document is put back. Bounded, so a frame that keeps leaving ends inert, not in a loop.
       detach();
+      detach = () => {};
+      disarm(element);
+      if (redrawn >= REDRAW_AT_MOST) return;
+      redrawn += 1;
+      element.srcdoc = srcDoc;
+    };
+
+    // When the HTML has just changed, the frame still holds the document before it: the new one
+    // is on its way and announces itself with `load`. Otherwise the document may already be there
+    // (the server sent the frame with the page), so it is attached to now.
+    const replaced = shown.current !== null && shown.current !== srcDoc;
+    shown.current = srcDoc;
+    if (!replaced) attach();
+    element.addEventListener("load", onLoad);
+    return () => {
+      element.removeEventListener("load", onLoad);
+      detach();
+      disarm(element);
       hover(null);
     };
   }, [srcDoc]);
@@ -215,6 +277,9 @@ export function SandboxedPage({
       title={title}
       sandbox={SANDBOX}
       srcDoc={srcDoc}
+      // Unusable until `arm` says the link listener is attached. React is given the same value on
+      // every render, so it never undoes what `arm` and `disarm` set on the element.
+      inert
       className="block h-full w-full border-0 bg-white"
     />
   );

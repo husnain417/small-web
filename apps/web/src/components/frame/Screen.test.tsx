@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const home = { key: "k1", kind: "home" as const, title: "Home", via: "typed" as const };
 const trail = {
   ready: true,
-  supported: true,
   trail: { stops: [home], index: 0, dropped: [] },
   current: home,
   backStop: undefined,

@@ -49,6 +49,8 @@ export function Screen({
   facts,
   panel,
   actions,
+  notice,
+  asLeft = false,
   children,
 }: {
   /** What this stop is. `kind` decides the strip's label and whether a visit is recorded. */
@@ -61,6 +63,10 @@ export function Screen({
   panel?: ReactNode;
   /** Small buttons at the right end of the strip. */
   actions?: ReactNode;
+  /** A second, quiet line of the strip: something the person should know about what they are looking at. */
+  notice?: ReactNode;
+  /** True when the screen is drawn from the copy kept with its stop: it is meant to be as it was left. */
+  asLeft?: boolean;
   children: ReactNode;
 }) {
   useStopArrival(stop);
@@ -76,18 +82,19 @@ export function Screen({
     current.kind === stop.kind;
 
   // Coming back to an entry that was drawn before this tab published, saved or deleted a page:
-  // the copy the browser kept may be out of date, so the server is asked again.
+  // the lists the router kept for it (Home's, the publish form's) may be out of date, so the
+  // server is asked again. Not for a page drawn as it was left: that is the point of it.
   const router = useRouter();
   const entryKey = mine && current ? current.key : null;
   const arrivalType = trail.arrival?.type;
   useEffect(() => {
-    if (entryKey === null) return;
+    if (entryKey === null || asLeft) return;
     const entries = getTrailStore().entries;
     const now = contentStamp();
     if ((entries.getData<number>(entryKey, STAMP_NAME) ?? 0) === now) return;
     entries.setData(entryKey, STAMP_NAME, now);
     if (arrivalType === "traverse") router.refresh();
-  }, [entryKey, arrivalType, router]);
+  }, [entryKey, asLeft, arrivalType, router]);
 
   return (
     <>
@@ -98,6 +105,7 @@ export function Screen({
         arrival={mine ? arrivalNote(current, trail.arrival) : undefined}
         position={mine ? trail.position : undefined}
         actions={actions}
+        notice={notice}
       />
       <div className="flex min-h-0 flex-1">
         {/* A new screen fades in: opacity only, so nothing shifts and nothing waits. */}

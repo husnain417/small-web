@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Newsreader, Source_Sans_3 } from "next/font/google";
 import { Toolbar } from "@/components/frame/Toolbar";
+import { ReturnGate } from "@/components/page-view/ReturnGate";
 import { getPeople, type Person } from "@/lib/api";
 import { PersonProvider } from "@/lib/person";
 import { ToastProvider } from "@/lib/toast";
@@ -41,7 +42,8 @@ async function loadPeople(): Promise<Person[]> {
 /**
  * The browser frame. The toolbar is here, so it is the same on every route.
  * Each page renders `Screen`, which adds the strip, the content area and the
- * trail panel under it. Toasts are drawn here too, once, above everything.
+ * trail panel under it. `ReturnGate` draws a page gone back to from its kept
+ * copy. Toasts are drawn here too, once, above everything.
  */
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const people = await loadPeople();
@@ -54,7 +56,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <ToastProvider>
           <PersonProvider people={people}>
             <Toolbar />
-            {children}
+            <ReturnGate>{children}</ReturnGate>
           </PersonProvider>
         </ToastProvider>
       </body>

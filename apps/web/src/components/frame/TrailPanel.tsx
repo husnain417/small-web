@@ -173,22 +173,15 @@ export function TrailPanel({ current, children }: { current: StopInfo; children?
 
       {hasDropped && <Dropped dropped={dropped} />}
 
-      {trail.ready && !trail.supported ? (
-        <p className="mt-2.5 text-[12.5px] leading-[18px] text-muted">
-          This browser does not let a page read its own history, so only the stop you are on is
-          shown. Back and Forward still work.
+      {trail.ready && (
+        <p className={`${hasDropped ? "mt-3" : "mt-2.5"} text-[12.5px] leading-[18px] text-muted`}>
+          {trail.backStop ? `Back returns to stop ${index}.` : "Back has nowhere to go: this is the first stop."}{" "}
+          {trail.forwardStop
+            ? `Forward leads to stop ${index + 2}.`
+            : hasDropped
+              ? "Forward has nowhere to go."
+              : "Forward has nowhere to go yet."}
         </p>
-      ) : (
-        trail.ready && (
-          <p className={`${hasDropped ? "mt-3" : "mt-2.5"} text-[12.5px] leading-[18px] text-muted`}>
-            {trail.backStop ? `Back returns to stop ${index}.` : "Back has nowhere to go: this is the first stop."}{" "}
-            {trail.forwardStop
-              ? `Forward leads to stop ${index + 2}.`
-              : hasDropped
-                ? "Forward has nowhere to go."
-                : "Forward has nowhere to go yet."}
-          </p>
-        )
       )}
 
       {children}

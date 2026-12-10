@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Icon } from "@/components/frame/Icon";
 import { actionButton, clearButton } from "@/components/frame/styles";
@@ -23,10 +22,18 @@ export function editPath(address: string): string {
  * end of the strip and under "About this page", where everyone else reads who
  * may change the page.
  */
-export function PageActions({ site, place }: { site: Pick<SiteSummary, "address" | "author">; place: "strip" | "panel" }) {
+export function PageActions({
+  site,
+  place,
+  onDeleted,
+}: {
+  site: Pick<SiteSummary, "address" | "author">;
+  place: "strip" | "panel";
+  /** The page is gone: draw what is at the address now, in place. */
+  onDeleted: () => void;
+}) {
   const { person } = usePerson();
   const toast = useToast();
-  const router = useRouter();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const { address, author } = site;
@@ -53,9 +60,8 @@ export function PageActions({ site, place }: { site: Pick<SiteSummary, "address"
     }
     setBusy(false);
     setAsking(false);
-    // The same stop, asked for again: the server now answers that nothing lives here, and
-    // every copy of a page the browser kept is dropped, so Home and Back show no stale one.
-    router.refresh();
+    // The same stop, drawn again: nothing lives here now. No navigation, no new stop, no new visit.
+    onDeleted();
   }
 
   return (
